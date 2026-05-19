@@ -1,0 +1,54 @@
+name: suraksha_voice
+description: Suraksha Voice - Railway PA Announcement System
+publish_to: 'none'
+
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.0.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # State management
+  provider: ^6.1.2
+
+  # Audio playback (streams MP3/WAV)
+  audioplayers: ^5.2.1
+
+  # Date formatting
+  intl: ^0.19.0
+
+  # HTTP client for REST API
+  http: ^1.2.1
+
+  # Persistent key-value storage (server URL, API key, settings)
+  shared_preferences: ^2.2.3
+
+  # Icons
+  cupertino_icons: ^1.0.6
+
+  # Runtime permissions (Bluetooth, Location)
+  permission_handler: ^11.3.0
+
+  # GPS / location tracking
+  geolocator: ^12.0.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+  flutter_launcher_icons: ^0.14.3
+
+flutter_launcher_icons:
+  android: true
+  ios: false
+  image_path: "assets/images/logo.png"
+  adaptive_icon_background: "#FFFFFF"
+  adaptive_icon_foreground: "assets/images/logo.png"
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/images/

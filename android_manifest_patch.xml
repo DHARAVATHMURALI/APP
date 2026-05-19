@@ -1,0 +1,66 @@
+<!--
+  ═══════════════════════════════════════════════════════════════════════
+  Suraksha Voice — Android Manifest Patch
+  ═══════════════════════════════════════════════════════════════════════
+
+  AFTER running `flutter create .`, open:
+    android/app/src/main/AndroidManifest.xml
+
+  1. Add these permissions inside <manifest> (before <application>):
+-->
+
+<!-- Internet access for API calls and audio streaming -->
+<uses-permission android:name="android.permission.INTERNET" />
+<uses-permission android:name="android.permission.VIBRATE" />
+
+<!-- Bluetooth permissions (Android 12 / API 31+) -->
+<uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+<uses-permission android:name="android.permission.BLUETOOTH_SCAN"
+    android:usesPermissionFlags="neverForLocation" />
+
+<!-- Bluetooth permissions (Android 11 / API 30 and below) -->
+<uses-permission android:name="android.permission.BLUETOOTH"
+    android:maxSdkVersion="30" />
+<uses-permission android:name="android.permission.BLUETOOTH_ADMIN"
+    android:maxSdkVersion="30" />
+
+<!-- Location — required for Bluetooth scanning on API ≤30 + GPS tracking -->
+<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+
+<!-- Wake lock — keeps CPU awake during audio playback -->
+<uses-permission android:name="android.permission.WAKE_LOCK" />
+
+<!--
+  2. On the <application> tag, add:
+-->
+android:label="Suraksha Voice"
+android:usesCleartextTraffic="true"
+
+<!--
+  Full example of where to place them:
+
+  <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+      <uses-permission android:name="android.permission.INTERNET" />
+      <uses-permission android:name="android.permission.VIBRATE" />
+      <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+      <uses-permission android:name="android.permission.BLUETOOTH_SCAN"
+          android:usesPermissionFlags="neverForLocation" />
+      <uses-permission android:name="android.permission.BLUETOOTH"
+          android:maxSdkVersion="30" />
+      <uses-permission android:name="android.permission.BLUETOOTH_ADMIN"
+          android:maxSdkVersion="30" />
+      <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+      <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+      <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+      <application
+          android:label="Suraksha Voice"
+          android:usesCleartextTraffic="true"
+          android:icon="@mipmap/ic_launcher"
+          ...>
+          <activity
+              android:name=".MainActivity"
+              ...>
+-->
