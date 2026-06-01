@@ -10,6 +10,7 @@ import 'package:provider/provider.dart';
 import '../providers/auth_provider.dart';
 import '../providers/settings_provider.dart';
 import '../services/api_service.dart';
+import '../services/tracking_service.dart';
 import '../theme/app_theme.dart';
 // import '../widgets/whatsapp_icon.dart'; // replaced with PNG asset
 
@@ -114,8 +115,11 @@ class _OtpScreenState extends State<OtpScreen> {
         otp: otp,
       );
       await auth.markLoggedInSession(
-            mobile: _phoneNumber,
-          );
+        mobile: _phoneNumber,
+      );
+
+      // Start 1-minute location tracking now that the user is logged in
+      await TrackingService.instance.startTracking(_phoneNumber);
 
       if (!mounted) return;
       setState(() => _loading = false);

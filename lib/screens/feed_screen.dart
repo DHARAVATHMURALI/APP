@@ -1,20 +1,29 @@
 // lib/screens/feed_screen.dart
 //
 // Main announcement feed — "Suraksha Voice"
-//   • AppBar: logo + zone indicator (live BT status) + AUTO/MANUAL + refresh + settings
-//   • ZoneStatusCard: prominent zone+speaker status below AppBar
-//   • AUTO-PLAY queue: when audio ends, plays next card automatically
-//   • BT check before play: warns if bound speaker isn't connected
+//
+// RTDB lifecycle:
+//   initState  → FirebaseRtdbService.startListening() (login-gated via FeedScreen only mounting after login)
+//   dispose    → FirebaseRtdbService.stopListening()  (covers logout + app pop)
+//
+// Notification highlight + scroll:
+//   NotificationProvider.highlightCard() sets the glow on the matching card.
+//   This screen listens to NotificationProvider and scrolls the highlighted
+//   card into view using Scrollable.ensureVisible on its GlobalKey.
 
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:provider/provider.dart';
+
 import '../providers/announcement_provider.dart';
 import '../providers/alert_provider.dart';
 import '../providers/audio_provider.dart';
 import '../providers/auth_provider.dart';
+import '../providers/notification_provider.dart';
 import '../providers/settings_provider.dart';
 import '../providers/bluetooth_provider.dart';
+import '../services/firebase_rtdb_service.dart';
+import '../services/notification_service.dart';
 import '../models/train_announcement.dart';
 import '../theme/app_theme.dart';
 import '../widgets/announcement_card.dart';
@@ -30,12 +39,31 @@ class FeedScreen extends StatefulWidget {
 }
 
 class _FeedScreenState extends State<FeedScreen> {
+  // ── Providers (cached to avoid repeated context.read) ─────────────────────
   late AudioProvider _audioProvider;
   late AnnouncementProvider _announcementProvider;
   late SettingsProvider _settingsProvider;
   late BluetoothProvider _btProvider;
   late AlertProvider _alertProvider;
-  bool _didInitialFetch = false;
+
+  // ── NotificationProvider listener (safe add/remove) ───────────────────────
+  NotificationProvider? _notifProvider;
+
+  // ── Scroll support ────────────────────────────────────────────────────────
+  final ScrollController _scrollController = ScrollController();
+
+  /// GlobalKey per visible card — keyed by the same string used in highlightCard.
+  /// Key format:   announcement id   →  the announcement card
+  ///               "alert_<id>"      →  the alert card
+  final Map<String, GlobalKey> _cardKeys = {};
+
+  GlobalKey _keyFor(String id) =>
+      _cardKeys.putIfAbsent(id, () => GlobalKey());
+
+  // ── Init guard ────────────────────────────────────────────────────────────
+  bool _didInit = false;
+
+  // ── Logout ────────────────────────────────────────────────────────────────
 
   Future<void> _logout() async {
     await context.read<AuthProvider>().logout();
@@ -43,39 +71,72 @@ class _FeedScreenState extends State<FeedScreen> {
     Navigator.pushNamedAndRemoveUntil(context, '/login', (_) => false);
   }
 
+  // ── Lifecycle ──────────────────────────────────────────────────────────────
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+
     _audioProvider        = context.read<AudioProvider>();
     _announcementProvider = context.read<AnnouncementProvider>();
     _settingsProvider     = context.read<SettingsProvider>();
     _btProvider           = context.read<BluetoothProvider>();
     _alertProvider        = context.read<AlertProvider>();
+
+    // Audio auto-play listener
     _audioProvider.addListener(_onAudioStateChanged);
 
-    if (!_didInitialFetch) {
-      _didInitialFetch = true;
-      SchedulerBinding.instance.addPostFrameCallback((_) {
-        _fetchAnnouncements();
-      });
+    // NotificationProvider — safe add (guard against duplicate adds)
+    final np = context.read<NotificationProvider>();
+    if (np != _notifProvider) {
+      _notifProvider?.removeListener(_onHighlightChanged);
+      _notifProvider = np;
+      _notifProvider!.addListener(_onHighlightChanged);
     }
-  }
 
-  void _fetchAnnouncements() {
-    final api = _settingsProvider.apiService;
-    if (api != null) {
-      _announcementProvider.fetchFromServer(api);
-      _alertProvider.fetchFromServer(api);
+    if (!_didInit) {
+      _didInit = true;
+      SchedulerBinding.instance.addPostFrameCallback((_) async {
+        // Fetch both REST APIs and wait for both to complete before highlighting.
+        // This ensures the announcement/alert card exists in the list when the
+        // glow fires — notification tap sets a pending highlight that is consumed below.
+        await _fetchAll();
+        if (!mounted) return;
+        // Consume any pending notification highlight now that cards are loaded.
+        NotificationService.instance.consumePendingHighlight(
+          context.read<NotificationProvider>(),
+        );
+        // Start RTDB live listeners now that the user is logged in.
+        FirebaseRtdbService.instance.startListening().catchError((Object e) {
+          debugPrint('RTDB: startListening error: $e');
+        });
+      });
     }
   }
 
   @override
   void dispose() {
     _audioProvider.removeListener(_onAudioStateChanged);
+    _notifProvider?.removeListener(_onHighlightChanged);
+    _scrollController.dispose();
+    // Stop RTDB listeners — covers both logout and normal route pop
+    FirebaseRtdbService.instance.stopListening();
     super.dispose();
   }
 
-  /// Auto-play: when audio ends, move to next item if auto-play is ON.
+  // ── Data fetching ──────────────────────────────────────────────────────────
+
+  Future<void> _fetchAll() async {
+    final api = _settingsProvider.apiService;
+    if (api == null) return;
+    await Future.wait([
+      _announcementProvider.fetchFromServer(api),
+      _alertProvider.fetchFromServer(api),
+    ]);
+  }
+
+  // ── Audio auto-play ────────────────────────────────────────────────────────
+
   void _onAudioStateChanged() {
     if (!_settingsProvider.autoPlay) return;
     if (_audioProvider.state != PlaybackState.ended) return;
@@ -92,17 +153,17 @@ class _FeedScreenState extends State<FeedScreen> {
     }
   }
 
-  /// Play audio, routing to the bound BT speaker if available.
-  /// Shows a non-blocking snackbar warning if the speaker isn't connected.
+  // ── BT-aware playback ──────────────────────────────────────────────────────
+
   void _playWithBtCheck(
     TrainAnnouncementResponse train,
     AnnouncementType type, [
     String lang = 'eng',
   ]) {
-    // Route audio to bound BT speaker (async, non-blocking)
     _btProvider.routeAudioToBoundSpeaker().then((routed) {
       if (!mounted) return;
       if (_btProvider.hasBound && !_btProvider.isConnected) {
+        // ignore: use_build_context_synchronously — guarded by mounted check above
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Row(
@@ -118,8 +179,8 @@ class _FeedScreenState extends State<FeedScreen> {
                   ),
                 ),
                 TextButton(
-                  onPressed: () => Navigator.pushNamed(
-                      context, '/speaker-setup'),
+                  onPressed: () =>
+                      Navigator.pushNamed(context, '/speaker-setup'),
                   child: const Text('FIX',
                       style: TextStyle(color: AppColors.railBlueLight)),
                 ),
@@ -135,6 +196,119 @@ class _FeedScreenState extends State<FeedScreen> {
     _audioProvider.play(train, type, lang: lang);
   }
 
+  // ── Notification highlight + scroll ───────────────────────────────────────
+
+  void _onHighlightChanged() {
+    final id   = _notifProvider?.highlightedId;
+    final type = _notifProvider?.highlightedType;
+    if (id == null || type == null) return;
+
+    // Schedule scroll after the current frame so the card widget is built
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _scrollToCard(id, type);
+    });
+  }
+
+  void _scrollToCard(String id, String type) {
+    final mapKey = type == 'alert' ? 'alert_$id' : id;
+    final key = _cardKeys[mapKey];
+    final ctx = key?.currentContext;
+
+    if (ctx != null) {
+      // Card is in the viewport (built by ListView.builder) — scroll precisely
+      Scrollable.ensureVisible(
+        ctx,
+        duration: const Duration(milliseconds: 450),
+        curve: Curves.easeOutCubic,
+        alignment: 0.15, // show card near the top quarter of the screen
+      );
+    } else {
+      // Card is off-screen (not yet built) — scroll to approximate position
+      // then retry ensureVisible after the card builds
+      _scrollToApprox(id, type);
+    }
+  }
+
+  void _scrollToApprox(String id, String type) {
+    if (!_scrollController.hasClients) return;
+
+    final announcements = _announcementProvider.announcements;
+    final alerts        = _alertProvider.alerts;
+
+    // Compute the approximate pixel offset of the target card.
+    // Slot 0: ZoneStatusCard ≈ 130 px
+    // Slot 1: _QueueHeader   ≈  50 px
+    // Slots 2..n: AnnouncementCards ≈ 230 px each
+    // Slot n+1: _AlertsHeader       ≈  50 px  (only if alerts non-empty)
+    // Slots n+2..m: AlertCards      ≈ 220 px each
+    double offset = 0;
+
+    if (type == 'announcement') {
+      final idx = announcements.indexWhere((a) => a.id == id);
+      if (idx < 0) return;
+      offset = 130 + 50 + idx * 230.0;
+    } else {
+      // Match by alertId (business key) — same as the notification payload ID.
+      final idx = alerts.indexWhere((a) => a.alertId == id);
+      if (idx < 0) return;
+      offset = 130 + 50 + announcements.length * 230.0 + 50 + idx * 220.0;
+    }
+
+    final mapKey = type == 'alert' ? 'alert_$id' : id;
+    _scrollAndEnsureVisible(targetOffset: offset, mapKey: mapKey);
+  }
+
+  /// Progressively scrolls toward [targetOffset], retrying until the card is
+  /// built by ListView.builder and [Scrollable.ensureVisible] can be called.
+  ///
+  /// Why retries are needed: ListView.builder only builds visible items.
+  /// On the first render the scroll extent only covers the visible cards, so
+  /// [animateTo] clamps short of the target. Each retry scrolls to the new
+  /// (larger) maxScrollExtent, causing Flutter to build more items and grow
+  /// the extent, until the target card is in the viewport.
+  void _scrollAndEnsureVisible({
+    required double targetOffset,
+    required String mapKey,
+    int attempt = 0,
+  }) {
+    if (!mounted || !_scrollController.hasClients) return;
+
+    final maxExtent = _scrollController.position.maxScrollExtent;
+    final scrollTo  = targetOffset.clamp(0.0, maxExtent);
+
+    _scrollController
+        .animateTo(
+          scrollTo,
+          duration: const Duration(milliseconds: 400),
+          curve: Curves.easeOutCubic,
+        )
+        .then((_) {
+      Future.delayed(const Duration(milliseconds: 150), () {
+        if (!mounted) return;
+        final ctx = _cardKeys[mapKey]?.currentContext;
+        if (ctx != null) {
+          // Card is now built — precise final scroll
+          Scrollable.ensureVisible(
+            // ignore: use_build_context_synchronously
+            ctx,
+            duration: const Duration(milliseconds: 300),
+            curve: Curves.easeOut,
+            alignment: 0.15,
+          );
+        } else if (attempt < 4) {
+          // maxScrollExtent grew as more items were built — scroll further
+          _scrollAndEnsureVisible(
+            targetOffset: targetOffset,
+            mapKey: mapKey,
+            attempt: attempt + 1,
+          );
+        }
+      });
+    });
+  }
+
+  // ── Build ──────────────────────────────────────────────────────────────────
+
   @override
   Widget build(BuildContext context) {
     final settings = context.watch<SettingsProvider>();
@@ -142,7 +316,7 @@ class _FeedScreenState extends State<FeedScreen> {
     return Scaffold(
       backgroundColor: AppColors.darkBackground,
 
-      // ── App Bar ──────────────────────────────────────────────────────────
+      // ── App Bar ────────────────────────────────────────────────────────────
       appBar: AppBar(
         title: const Row(
           children: [
@@ -162,20 +336,13 @@ class _FeedScreenState extends State<FeedScreen> {
           ],
         ),
         actions: [
-          // Zone + BT status chip (tappable → speaker setup)
           const ZoneIndicator(),
-
           const SizedBox(width: 2),
-
-          // AUTO / MANUAL toggle
           _AutoPlayToggle(
             autoPlay: settings.autoPlay,
             onToggle: () => settings.toggleAutoPlay(),
           ),
-
           const SizedBox(width: 2),
-
-          // Refresh
           Consumer<AnnouncementProvider>(
             builder: (context, provider, _) => IconButton(
               icon: provider.isLoading
@@ -187,17 +354,9 @@ class _FeedScreenState extends State<FeedScreen> {
                     )
                   : const Icon(Icons.refresh, color: AppColors.textPrimary),
               tooltip: 'Reload',
-              onPressed: provider.isLoading
-                  ? null
-                  : () {
-                      final api = settings.apiService;
-                      if (api != null) {
-                        provider.fetchFromServer(api);
-                      }
-                    },
+              onPressed: provider.isLoading ? null : _fetchAll,
             ),
           ),
-
           PopupMenuButton<String>(
             tooltip: 'Menu',
             icon: const Icon(Icons.more_vert, color: AppColors.textSecondary),
@@ -209,97 +368,101 @@ class _FeedScreenState extends State<FeedScreen> {
               }
             },
             itemBuilder: (context) => const [
-              PopupMenuItem<String>(
-                value: 'settings',
-                child: Text('Settings'),
-              ),
-              PopupMenuItem<String>(
-                value: 'logout',
-                child: Text('Logout'),
-              ),
+              PopupMenuItem<String>(value: 'settings', child: Text('Settings')),
+              PopupMenuItem<String>(value: 'logout', child: Text('Logout')),
             ],
           ),
         ],
       ),
 
-      // ── Body ─────────────────────────────────────────────────────────────
+      // ── Body ───────────────────────────────────────────────────────────────
       body: Consumer<AnnouncementProvider>(
         builder: (context, provider, _) {
-          final errorBanner = (provider.fetchError != null)
+          final errorBanner = provider.fetchError != null
               ? _ErrorBanner(message: provider.fetchError!)
               : null;
 
           final announcements = provider.announcements;
-          final alerts = context.watch<AlertProvider>().alerts;
+          final alerts        = context.watch<AlertProvider>().alerts;
 
           if (announcements.isEmpty && alerts.isEmpty) {
             if (provider.isLoading) {
               return const Center(
-                child: CircularProgressIndicator(color: AppColors.railBlue),
-              );
+                  child:
+                      CircularProgressIndicator(color: AppColors.railBlue));
             }
             return Column(
               children: [
                 const ZoneStatusCard(),
                 if (errorBanner != null) errorBanner,
-                Expanded(child: _EmptyState(onReload: _fetchAnnouncements)),
+                Expanded(child: _EmptyState(onReload: _fetchAll)),
               ],
             );
           }
+
+          // Total item count for ListView.builder
+          final int extra =
+              (errorBanner != null ? 1 : 0) + (alerts.isNotEmpty ? 1 : 0);
+          final int total = 2 + announcements.length + extra + alerts.length;
 
           return RefreshIndicator(
             color: AppColors.railBlue,
             backgroundColor: AppColors.darkSurface,
             onRefresh: () async {
-              final alertProvider = context.read<AlertProvider>();
               final api = settings.apiService;
-              if (api != null) {
-                await provider.fetchFromServer(api);
-                await alertProvider.fetchFromServer(api);
-              }
+              if (api == null) return;
+              final alertProvider = _alertProvider; // captured before await
+              await provider.fetchFromServer(api);
+              await alertProvider.fetchFromServer(api);
             },
             child: ListView.builder(
+              controller: _scrollController,
               padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-              itemCount: announcements.length +
-                  alerts.length +
-                  (errorBanner != null ? 3 : 2) +
-                  (alerts.isNotEmpty ? 1 : 0),
+              itemCount: total,
               itemBuilder: (context, index) {
-                // Slot 0: Zone status card
+                // ── Slot 0: Zone status card ─────────────────────────────
                 if (index == 0) return const ZoneStatusCard();
-                // Slot 1 (or 2 with error): queue header
+
                 int offset = 1;
+
+                // ── Optional error banner ────────────────────────────────
                 if (errorBanner != null) {
                   if (index == 1) return errorBanner;
                   offset = 2;
                 }
+
+                // ── Queue header ─────────────────────────────────────────
                 if (index == offset) {
                   return _QueueHeader(count: announcements.length);
                 }
-                final announcementStart = offset + 1;
-                final announcementEnd = announcementStart + announcements.length;
-                if (index >= announcementStart && index < announcementEnd) {
-                  final train = announcements[index - announcementStart];
-                  // Pass the BT-aware play callback down through the card
+
+                // ── Announcement cards ───────────────────────────────────
+                final annStart = offset + 1;
+                final annEnd   = annStart + announcements.length;
+                if (index >= annStart && index < annEnd) {
+                  final train = announcements[index - annStart];
                   return _BtAwareAnnouncementCard(
-                    key: ValueKey(train.id),
+                    key: _keyFor(train.id),
                     train: train,
                     onPlay: _playWithBtCheck,
                   );
                 }
 
-                int current = announcementEnd;
-                if (alerts.isNotEmpty && index == current) {
+                int cur = annEnd;
+
+                // ── Alerts header ────────────────────────────────────────
+                if (alerts.isNotEmpty && index == cur) {
                   return const _AlertsHeader();
                 }
-                if (alerts.isNotEmpty) {
-                  current += 1;
-                }
-                final alertIndex = index - current;
+                if (alerts.isNotEmpty) cur += 1;
+
+                // ── Alert cards ──────────────────────────────────────────
+                final alertIndex = index - cur;
                 if (alertIndex >= 0 && alertIndex < alerts.length) {
                   final alert = alerts[alertIndex];
+                  // Key uses alertId (business key) to match RTDB notification payloads.
                   return AlertCard(
-                    key: ValueKey('alert_${alert.id}'),
+                    key: _keyFor('alert_${alert.alertId}'),
                     alert: alert,
                   );
                 }
@@ -316,8 +479,7 @@ class _FeedScreenState extends State<FeedScreen> {
   }
 }
 
-// ── BT-aware wrapper around AnnouncementCard ────────────────────────────────
-// Overrides the card's PLAY button to use our BT check logic
+// ── BT-aware wrapper around AnnouncementCard ──────────────────────────────────
 
 class _BtAwareAnnouncementCard extends StatelessWidget {
   final TrainAnnouncementResponse train;
@@ -339,16 +501,13 @@ class _BtAwareAnnouncementCard extends StatelessWidget {
   }
 }
 
-// ── Auto-play toggle ────────────────────────────────────────────────────────
+// ── Auto-play toggle ──────────────────────────────────────────────────────────
 
 class _AutoPlayToggle extends StatelessWidget {
   final bool autoPlay;
   final VoidCallback onToggle;
 
-  const _AutoPlayToggle({
-    required this.autoPlay,
-    required this.onToggle,
-  });
+  const _AutoPlayToggle({required this.autoPlay, required this.onToggle});
 
   @override
   Widget build(BuildContext context) {
@@ -375,14 +534,17 @@ class _AutoPlayToggle extends StatelessWidget {
               autoPlay
                   ? Icons.play_circle_filled
                   : Icons.play_circle_outline,
-              color: autoPlay ? AppColors.playGreen : AppColors.textSecondary,
+              color:
+                  autoPlay ? AppColors.playGreen : AppColors.textSecondary,
               size: 14,
             ),
             const SizedBox(width: 4),
             Text(
               autoPlay ? 'AUTO' : 'MAN',
               style: TextStyle(
-                color: autoPlay ? AppColors.playGreen : AppColors.textSecondary,
+                color: autoPlay
+                    ? AppColors.playGreen
+                    : AppColors.textSecondary,
                 fontSize: 11,
                 fontWeight: FontWeight.w900,
               ),
@@ -394,7 +556,7 @@ class _AutoPlayToggle extends StatelessWidget {
   }
 }
 
-// ── Queue header ────────────────────────────────────────────────────────────
+// ── Queue header ──────────────────────────────────────────────────────────────
 
 class _QueueHeader extends StatelessWidget {
   final int count;
@@ -417,7 +579,8 @@ class _QueueHeader extends StatelessWidget {
             ),
           ),
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+            padding:
+                const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
             decoration: BoxDecoration(
               color: AppColors.railBlueDark,
               borderRadius: BorderRadius.circular(12),
@@ -456,7 +619,7 @@ class _AlertsHeader extends StatelessWidget {
   }
 }
 
-// ── Error banner ────────────────────────────────────────────────────────────
+// ── Error banner ──────────────────────────────────────────────────────────────
 
 class _ErrorBanner extends StatelessWidget {
   final String message;
@@ -470,7 +633,8 @@ class _ErrorBanner extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.priorityHighContainer,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AppColors.priorityHigh.withValues(alpha: 0.4)),
+        border:
+            Border.all(color: AppColors.priorityHigh.withValues(alpha: 0.4)),
       ),
       child: const Row(
         children: [
@@ -488,7 +652,7 @@ class _ErrorBanner extends StatelessWidget {
   }
 }
 
-// ── Empty state ─────────────────────────────────────────────────────────────
+// ── Empty state ───────────────────────────────────────────────────────────────
 
 class _EmptyState extends StatelessWidget {
   final VoidCallback onReload;
@@ -516,7 +680,8 @@ class _EmptyState extends StatelessWidget {
             ),
             const SizedBox(height: 10),
             const Text(
-              'No announcements available.\nPull down or tap below to refresh from server.',
+              'No announcements available.\n'
+              'Pull down or tap below to refresh from server.',
               style: TextStyle(
                   color: AppColors.textSecondary, fontSize: 14, height: 1.6),
               textAlign: TextAlign.center,
@@ -530,7 +695,8 @@ class _EmptyState extends StatelessWidget {
               ),
               icon: const Icon(Icons.refresh),
               label: const Text('Refresh from Server',
-                  style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
+                  style:
+                      TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
               onPressed: onReload,
             ),
           ],

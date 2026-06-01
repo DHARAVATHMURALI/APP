@@ -54,32 +54,55 @@ class ApiService {
   }) async {
     final uri = Uri.parse('$baseUrl/announcements/recent');
 
-    final response = await http
-        .get(uri, headers: _headers(authToken: authToken))
-        .timeout(_timeout);
+    debugPrint('── ANNOUNCEMENTS API ───────────────────────');
+    debugPrint('[API] URL     : $uri');
+    debugPrint('[API] Method  : GET');
+    debugPrint('[API] Headers : ${_headers(authToken: authToken)}');
 
-    if (response.statusCode == 200) {
-      final dynamic decoded = json.decode(response.body);
+    try {
+      final response = await http
+          .get(uri, headers: _headers(authToken: authToken))
+          .timeout(_timeout);
 
-      // Backend may return a JSON array OR {"data": [...]}
-      List<dynamic> items;
-      if (decoded is List) {
-        items = decoded;
-      } else if (decoded is Map && decoded.containsKey('data')) {
-        items = decoded['data'] as List<dynamic>;
+      debugPrint('[API] Status  : ${response.statusCode}');
+      debugPrint('[API] Body    : ${response.body}');
+
+      if (response.statusCode == 200) {
+        final dynamic decoded = json.decode(response.body);
+
+        // Backend may return a JSON array OR {"data": [...]}
+        List<dynamic> items;
+        if (decoded is List) {
+          items = decoded;
+          debugPrint('[API] Shape   : JSON array — ${items.length} item(s)');
+        } else if (decoded is Map && decoded.containsKey('data')) {
+          items = decoded['data'] as List<dynamic>;
+          debugPrint('[API] Shape   : {data:[]} wrapper — ${items.length} item(s)');
+        } else {
+          debugPrint('[API] ✗ Unexpected response shape: $decoded');
+          throw const ApiException(200, 'Unexpected response shape');
+        }
+
+        final result = items
+            .whereType<Map<String, dynamic>>()
+            .map(TrainAnnouncementResponse.fromJson)
+            .toList();
+        debugPrint('[API] ✓ Parsed ${result.length} announcement(s)');
+        debugPrint('────────────────────────────────────────────');
+        return result;
       } else {
-        throw const ApiException(200, 'Unexpected response shape');
+        debugPrint('[API] ✗ Non-200 response: ${response.statusCode} ${response.reasonPhrase}');
+        debugPrint('────────────────────────────────────────────');
+        throw ApiException(
+          response.statusCode,
+          'Failed to fetch announcements: ${response.reasonPhrase}',
+        );
       }
-
-      return items
-          .whereType<Map<String, dynamic>>()
-          .map(TrainAnnouncementResponse.fromJson)
-          .toList();
-    } else {
-      throw ApiException(
-        response.statusCode,
-        'Failed to fetch announcements: ${response.reasonPhrase}',
-      );
+    } catch (e) {
+      if (e is ApiException) rethrow;
+      debugPrint('[API] ✗ Network/timeout error: $e');
+      debugPrint('────────────────────────────────────────────');
+      rethrow;
     }
   }
 
@@ -87,29 +110,48 @@ class ApiService {
     String? authToken,
   }) async {
     final uri = Uri.parse('$baseUrl/announcements/congestion');
+
     debugPrint('── CONGESTION ALERTS API ───────────────────');
-    debugPrint('URL: $uri');
-    debugPrint('Headers: ${_headers(authToken: authToken)}');
-    final response = await http
-        .get(uri, headers: _headers(authToken: authToken))
-        .timeout(_timeout);
-    debugPrint('Response [${response.statusCode}]: ${response.body}');
+    debugPrint('[API] URL     : $uri');
+    debugPrint('[API] Method  : GET');
+    debugPrint('[API] Headers : ${_headers(authToken: authToken)}');
 
-    if (response.statusCode == 200) {
-      final decoded = json.decode(response.body);
-      if (decoded is! List) {
-        throw const ApiException(200, 'Unexpected congestion alert response shape');
+    try {
+      final response = await http
+          .get(uri, headers: _headers(authToken: authToken))
+          .timeout(_timeout);
+
+      debugPrint('[API] Status  : ${response.statusCode}');
+      debugPrint('[API] Body    : ${response.body}');
+
+      if (response.statusCode == 200) {
+        final decoded = json.decode(response.body);
+        if (decoded is! List) {
+          debugPrint('[API] ✗ Unexpected congestion response shape: $decoded');
+          debugPrint('────────────────────────────────────────────');
+          throw const ApiException(200, 'Unexpected congestion alert response shape');
+        }
+        final result = decoded
+            .whereType<Map<String, dynamic>>()
+            .map(CongestionAlert.fromJson)
+            .toList();
+        debugPrint('[API] ✓ Parsed ${result.length} congestion alert(s)');
+        debugPrint('────────────────────────────────────────────');
+        return result;
       }
-      return decoded
-          .whereType<Map<String, dynamic>>()
-          .map(CongestionAlert.fromJson)
-          .toList();
-    }
 
-    throw ApiException(
-      response.statusCode,
-      'Failed to fetch congestion alerts: ${response.reasonPhrase}',
-    );
+      debugPrint('[API] ✗ Non-200 response: ${response.statusCode} ${response.reasonPhrase}');
+      debugPrint('────────────────────────────────────────────');
+      throw ApiException(
+        response.statusCode,
+        'Failed to fetch congestion alerts: ${response.reasonPhrase}',
+      );
+    } catch (e) {
+      if (e is ApiException) rethrow;
+      debugPrint('[API] ✗ Network/timeout error: $e');
+      debugPrint('────────────────────────────────────────────');
+      rethrow;
+    }
   }
 
   // ── Mark as played ────────────────────────────────────────────────────────

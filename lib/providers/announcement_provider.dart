@@ -62,6 +62,7 @@ class AnnouncementProvider extends ChangeNotifier {
 
   /// Fetches announcements from the server using the provided ApiService.
   Future<void> fetchFromServer(ApiService api) async {
+    debugPrint('[ANNOUNCEMENT PROVIDER] fetchFromServer() started');
     _fetchStatus = FetchStatus.loading;
     _fetchError = null;
     notifyListeners();
@@ -80,9 +81,14 @@ class AnnouncementProvider extends ChangeNotifier {
       }).toList();
 
       _fetchStatus = FetchStatus.success;
+      debugPrint('[ANNOUNCEMENT PROVIDER] ✓ Fetched ${results.length} announcement(s) — ${_all.where((t) => !t.isDone).length} active');
+      for (final t in results) {
+        debugPrint('  • [${t.id}] ${t.trainNumber} ${t.trainName} — priority:${t.priority.name}  updatedAt:${t.updatedAt}');
+      }
     } catch (e) {
       _fetchStatus = FetchStatus.error;
       _fetchError = e.toString();
+      debugPrint('[ANNOUNCEMENT PROVIDER] ✗ fetchFromServer error: $e');
     }
 
     _initialFetchDone = true;

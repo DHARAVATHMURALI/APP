@@ -1,0 +1,69 @@
+{
+  "project_info": {
+    "project_number": "949121944787",
+    "firebase_url": "https://tridemobility-default-rtdb.asia-southeast1.firebasedatabase.app",
+    "project_id": "tridemobility",
+    "storage_bucket": "tridemobility.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:949121944787:android:4276805c32b9e61664d826",
+        "android_client_info": {
+          "package_name": "com.example.suraksha_voice"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "949121944787-2unnq4nhifc1knhqk6l6hhehia0kk3hj.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB8Ww0GIsK3lg9VW3YEaEoTM1gqXKJuXis"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "949121944787-2unnq4nhifc1knhqk6l6hhehia0kk3hj.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:949121944787:android:3d5cfe628701b8e264d826",
+        "android_client_info": {
+          "package_name": "com.tride.video_telematics"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "949121944787-2unnq4nhifc1knhqk6l6hhehia0kk3hj.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB8Ww0GIsK3lg9VW3YEaEoTM1gqXKJuXis"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "949121944787-2unnq4nhifc1knhqk6l6hhehia0kk3hj.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

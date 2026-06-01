@@ -14,6 +14,7 @@ import '../providers/audio_provider.dart';
 import '../providers/auth_provider.dart';
 import '../providers/settings_provider.dart';
 import '../providers/bluetooth_provider.dart';
+import '../services/tracking_service.dart';
 import '../theme/app_theme.dart';
 
 String _audioModeSubtitle(AudioOutputMode mode) {
@@ -496,6 +497,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           icon: const Icon(Icons.logout, size: 18),
                           label: const Text('Logout'),
                           onPressed: () async {
+                            final phone = auth.user?.mobile ?? '';
+                            // 1. Call logout API + stop background tracking
+                            await TrackingService.instance.logoutAndStop(phone);
+                            // 2. Clear local session
                             await auth.logout();
                             if (!context.mounted) return;
                             Navigator.pushNamedAndRemoveUntil(

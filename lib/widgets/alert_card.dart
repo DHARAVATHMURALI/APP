@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../models/congestion_alert.dart';
 import '../models/train_announcement.dart';
 import '../providers/audio_provider.dart';
+import '../providers/notification_provider.dart';
 import '../theme/app_theme.dart';
 
 class AlertCard extends StatefulWidget {
@@ -18,8 +19,13 @@ class AlertCard extends StatefulWidget {
   State<AlertCard> createState() => _AlertCardState();
 }
 
-class _AlertCardState extends State<AlertCard> {
+class _AlertCardState extends State<AlertCard>
+    with SingleTickerProviderStateMixin {
   late String _selectedLang;
+
+  late AnimationController _glowController;
+  late Animation<double> _glowAnim;
+  NotificationProvider? _notifProvider;
 
   @override
   void initState() {
@@ -28,6 +34,52 @@ class _AlertCardState extends State<AlertCard> {
     _selectedLang = langs.contains(defaultLang)
         ? defaultLang
         : (langs.isNotEmpty ? langs.first : defaultLang);
+
+    _glowController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1400),
+    );
+    // Fade in → hold → fade out
+    _glowAnim = TweenSequence<double>([
+      TweenSequenceItem(
+          tween: Tween(begin: 0.0, end: 1.0)
+              .chain(CurveTween(curve: Curves.easeOut)),
+          weight: 20),
+      TweenSequenceItem(
+          tween: Tween(begin: 1.0, end: 1.0), weight: 40),
+      TweenSequenceItem(
+          tween: Tween(begin: 1.0, end: 0.0)
+              .chain(CurveTween(curve: Curves.easeIn)),
+          weight: 40),
+    ]).animate(_glowController);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final provider = context.read<NotificationProvider>();
+    if (provider != _notifProvider) {
+      _notifProvider?.removeListener(_onNotifChanged);
+      _notifProvider = provider;
+      _notifProvider!.addListener(_onNotifChanged);
+    }
+  }
+
+  void _onNotifChanged() {
+    // Use alertId (business key) — matches the ID sent in RTDB notification payloads.
+    // alert.id is the MongoDB ObjectId which RTDB never sees.
+    final isHighlighted = _notifProvider?.highlightedId == widget.alert.alertId &&
+        _notifProvider?.highlightedType == 'alert';
+    if (isHighlighted && !_glowController.isAnimating) {
+      _glowController.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _notifProvider?.removeListener(_onNotifChanged);
+    _glowController.dispose();
+    super.dispose();
   }
 
   @override
@@ -38,23 +90,42 @@ class _AlertCardState extends State<AlertCard> {
         audio.isCurrentlyPlaying(playable.id, AnnouncementType.general);
     final content = widget.alert.getContent(lang: _selectedLang);
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      decoration: BoxDecoration(
-        color: AppColors.darkSurface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: isPlayingThisAlert ? AppColors.playGreen : AppColors.divider,
-          width: isPlayingThisAlert ? 2.0 : 1.0,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.3),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
+    return AnimatedBuilder(
+      animation: _glowAnim,
+      builder: (context, child) {
+        final glow = _glowAnim.value;
+        final baseBorderColor =
+            isPlayingThisAlert ? AppColors.playGreen : AppColors.divider;
+        final baseBorderWidth = isPlayingThisAlert ? 2.0 : 1.0;
+        return Container(
+          margin: const EdgeInsets.only(bottom: 10),
+          decoration: BoxDecoration(
+            color: AppColors.darkSurface,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: glow > 0.01
+                  ? Color.lerp(baseBorderColor, AppColors.priorityHigh, glow)!
+                  : baseBorderColor,
+              width: glow > 0.01 ? 2.0 : baseBorderWidth,
+            ),
+            boxShadow: [
+              if (glow > 0.01)
+                BoxShadow(
+                  color: AppColors.priorityHigh.withValues(alpha: glow * 0.55),
+                  blurRadius: glow * 20,
+                  spreadRadius: glow * 3,
+                )
+              else
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.3),
+                  blurRadius: 8,
+                  offset: const Offset(0, 2),
+                ),
+            ],
           ),
-        ],
-      ),
+          child: child,
+        );
+      },
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(

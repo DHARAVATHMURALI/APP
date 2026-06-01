@@ -17,14 +17,20 @@ class AlertProvider extends ChangeNotifier {
   String? get fetchError => _fetchError;
 
   Future<void> fetchFromServer(ApiService api) async {
+    debugPrint('[ALERT PROVIDER] fetchFromServer() started');
     _isLoading = true;
     _fetchError = null;
     notifyListeners();
 
     try {
       _alerts = await api.fetchCongestionAlerts();
+      debugPrint('[ALERT PROVIDER] ✓ Fetched ${_alerts.length} congestion alert(s)');
+      for (final a in _alerts) {
+        debugPrint('  • [${a.id}] alertId:${a.alertId}  zone:${a.zoneId}  station:${a.stationId}  updatedAt:${a.updatedAt}');
+      }
     } catch (e) {
       _fetchError = e.toString();
+      debugPrint('[ALERT PROVIDER] ✗ fetchFromServer error: $e');
     }
 
     _isLoading = false;

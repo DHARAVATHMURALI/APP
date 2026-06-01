@@ -1,4 +1,6 @@
 import 'package:audioplayers/audioplayers.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -9,7 +11,10 @@ import 'providers/audio_provider.dart';
 import 'providers/auth_provider.dart';
 import 'providers/bluetooth_provider.dart';
 import 'providers/location_provider.dart';
+import 'providers/notification_provider.dart';
 import 'providers/settings_provider.dart';
+import 'services/notification_service.dart';
+import 'services/tracking_service.dart';
 import 'screens/feed_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/otp_screen.dart';
@@ -19,8 +24,27 @@ import 'screens/splash_screen.dart';
 import 'theme/app_theme.dart';
 
 void main() async {
-  WidgetsFlutterBinding.ensureInitialized();
+  debugPrint('══════════════════════════════════════════════');
+  debugPrint('APP START — Suraksha Voice');
+  debugPrint('══════════════════════════════════════════════');
 
+  debugPrint('[ FB - INIT 1/5] WidgetsFlutterBinding.ensureInitialized()');
+  WidgetsFlutterBinding.ensureInitialized();
+  debugPrint('[ FB - INIT 1/5] ✓ Flutter binding ready');
+
+  debugPrint('[ FB - INIT 2/5] Firebase.initializeApp() ...');
+  await Firebase.initializeApp();
+  debugPrint('[ FB - INIT 2/5] ✓ Firebase initialized');
+
+  debugPrint('[ FB - INIT 3/5] Registering FCM background handler');
+  FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+  debugPrint('[ FB - INIT 3/5] ✓ FCM background handler registered');
+
+  debugPrint('[ FB - INIT 4/5] TrackingService.initialize() ...');
+  await TrackingService.initialize();
+  debugPrint('[ FB - INIT 4/5] ✓ TrackingService ready');
+
+  debugPrint('[ FB - INIT 5/5] AudioPlayer global context setup ...');
   AudioPlayer.global.setAudioContext(
     const AudioContext(
       android: AudioContextAndroid(
@@ -40,6 +64,7 @@ void main() async {
       ),
     ),
   );
+  debugPrint('[ FB - INIT 5/5] ✓ AudioPlayer context set');
 
   SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
@@ -49,7 +74,18 @@ void main() async {
     systemNavigationBarIconBrightness: Brightness.light,
   ));
 
+  debugPrint('[ FB - APP] runApp() — building widget tree');
   runApp(const SurakshaVoiceApp());
+  debugPrint('[ FB - APP] ✓ runApp() returned — first frame scheduled');
+
+  // NotificationService.initialize() must run AFTER runApp so that:
+  //   • The Flutter plugin registry is fully set up (needed for permission dialog)
+  //   • POST_NOTIFICATIONS dialog appears with proper UI context
+  // RTDB listeners are NOT started here — FeedScreen starts them after login.
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    debugPrint('[ FB - APP] First frame rendered — starting NotificationService');
+    NotificationService.instance.initialize();
+  });
 }
 
 class SurakshaVoiceApp extends StatelessWidget {
@@ -65,6 +101,7 @@ class SurakshaVoiceApp extends StatelessWidget {
         ChangeNotifierProvider(create: (_) => AlertProvider()),
         ChangeNotifierProvider(create: (_) => AudioProvider()),
         ChangeNotifierProvider(create: (_) => BluetoothProvider()),
+        ChangeNotifierProvider(create: (_) => NotificationProvider()),
         ChangeNotifierProvider(
           create: (ctx) => LocationProvider(
             authProvider: ctx.read<AuthProvider>(),
@@ -76,6 +113,7 @@ class SurakshaVoiceApp extends StatelessWidget {
         title: 'Suraksha Voice',
         theme: AppTheme.dark,
         debugShowCheckedModeBanner: false,
+        navigatorKey: NotificationService.navigatorKey,
         initialRoute: '/',
         routes: {
           '/':              (context) => const SplashScreen(),

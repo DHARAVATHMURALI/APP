@@ -14,6 +14,7 @@ import 'package:provider/provider.dart';
 import '../models/train_announcement.dart';
 import '../providers/announcement_provider.dart';
 import '../providers/audio_provider.dart';
+import '../providers/notification_provider.dart';
 import '../theme/app_theme.dart';
 import 'priority_badge.dart';
 
@@ -36,15 +37,58 @@ class AnnouncementCard extends StatefulWidget {
   State<AnnouncementCard> createState() => _AnnouncementCardState();
 }
 
-class _AnnouncementCardState extends State<AnnouncementCard> {
+class _AnnouncementCardState extends State<AnnouncementCard>
+    with SingleTickerProviderStateMixin {
   late AnnouncementType _selectedType;
   late String _selectedLang;
+
+  late AnimationController _glowController;
+  late Animation<double> _glowAnim;
+  NotificationProvider? _notifProvider;
 
   @override
   void initState() {
     super.initState();
     _selectedType = widget.train.defaultType;
     _selectedLang = _pickDefaultLang();
+
+    _glowController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1400),
+    );
+    // Fade in → hold → fade out
+    _glowAnim = TweenSequence<double>([
+      TweenSequenceItem(
+          tween: Tween(begin: 0.0, end: 1.0)
+              .chain(CurveTween(curve: Curves.easeOut)),
+          weight: 20),
+      TweenSequenceItem(
+          tween: Tween(begin: 1.0, end: 1.0), weight: 40),
+      TweenSequenceItem(
+          tween: Tween(begin: 1.0, end: 0.0)
+              .chain(CurveTween(curve: Curves.easeIn)),
+          weight: 40),
+    ]).animate(_glowController);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final provider = context.read<NotificationProvider>();
+    if (provider != _notifProvider) {
+      _notifProvider?.removeListener(_onNotifChanged);
+      _notifProvider = provider;
+      _notifProvider!.addListener(_onNotifChanged);
+    }
+  }
+
+  void _onNotifChanged() {
+    final isHighlighted =
+        _notifProvider?.highlightedId == widget.train.id &&
+        _notifProvider?.highlightedType == 'announcement';
+    if (isHighlighted && !_glowController.isAnimating) {
+      _glowController.forward(from: 0);
+    }
   }
 
   @override
@@ -54,6 +98,13 @@ class _AnnouncementCardState extends State<AnnouncementCard> {
       _selectedType = widget.train.defaultType;
       _selectedLang = _pickDefaultLang();
     }
+  }
+
+  @override
+  void dispose() {
+    _notifProvider?.removeListener(_onNotifChanged);
+    _glowController.dispose();
+    super.dispose();
   }
 
   String _pickDefaultLang() {
@@ -82,20 +133,39 @@ class _AnnouncementCardState extends State<AnnouncementCard> {
     final selectedContent =
         widget.train.getContent(_selectedType, lang: _selectedLang);
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      decoration: BoxDecoration(
-        color: AppColors.darkSurface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: borderColor, width: borderWidth),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.3),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
+    return AnimatedBuilder(
+      animation: _glowAnim,
+      builder: (context, child) {
+        final glow = _glowAnim.value;
+        return Container(
+          margin: const EdgeInsets.only(bottom: 10),
+          decoration: BoxDecoration(
+            color: AppColors.darkSurface,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: glow > 0.01
+                  ? Color.lerp(borderColor, AppColors.railBlue, glow)!
+                  : borderColor,
+              width: glow > 0.01 ? 2.0 : borderWidth,
+            ),
+            boxShadow: [
+              if (glow > 0.01)
+                BoxShadow(
+                  color: AppColors.railBlue.withValues(alpha: glow * 0.5),
+                  blurRadius: glow * 20,
+                  spreadRadius: glow * 3,
+                )
+              else
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.3),
+                  blurRadius: 8,
+                  offset: const Offset(0, 2),
+                ),
+            ],
           ),
-        ],
-      ),
+          child: child,
+        );
+      },
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(

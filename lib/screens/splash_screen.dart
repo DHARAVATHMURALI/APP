@@ -7,6 +7,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/auth_provider.dart';
+import '../services/tracking_service.dart';
 import '../theme/app_theme.dart';
 
 class SplashScreen extends StatefulWidget {
@@ -54,6 +55,11 @@ class _SplashScreenState extends State<SplashScreen>
     }
 
     if (auth.isLoggedIn) {
+      // Resume 1-minute tracking for the restored session
+      final phone = auth.user?.mobile ?? '';
+      if (phone.isNotEmpty) {
+        TrackingService.instance.startTracking(phone);
+      }
       Navigator.pushReplacementNamed(context, '/feed');
     } else {
       Navigator.pushReplacementNamed(context, '/login');
