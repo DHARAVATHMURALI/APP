@@ -195,31 +195,37 @@ class _AlertCardState extends State<AlertCard>
             Wrap(
               spacing: 8,
               runSpacing: 6,
-              children: widget.alert.availableLanguages.map((lang) {
-                final isSelected = lang == _selectedLang;
-                return GestureDetector(
-                  onTap: () => setState(() => _selectedLang = lang),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 150),
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: isSelected
-                          ? AppColors.railBlue
-                          : AppColors.darkBackground,
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(
-                        color: isSelected ? AppColors.railBlue : AppColors.divider,
-                        width: 1.5,
+              // Always show all supported languages; disable ones with no content.
+              children: langDisplayNames.entries.map((entry) {
+                final lang      = entry.key;
+                final label     = entry.value;
+                final isEnabled = widget.alert.availableLanguages.contains(lang);
+                final isSelected = isEnabled && lang == _selectedLang;
+                return Opacity(
+                  opacity: isEnabled ? 1.0 : 0.35,
+                  child: GestureDetector(
+                    onTap: isEnabled ? () => setState(() => _selectedLang = lang) : null,
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 150),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: isSelected
+                            ? AppColors.railBlue
+                            : AppColors.darkBackground,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: isSelected ? AppColors.railBlue : AppColors.divider,
+                          width: 1.5,
+                        ),
                       ),
-                    ),
-                    child: Text(
-                      langDisplayNames[lang] ?? lang.toUpperCase(),
-                      style: TextStyle(
-                        color: isSelected ? Colors.white : AppColors.textSecondary,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 0.5,
+                      child: Text(
+                        label,
+                        style: TextStyle(
+                          color: isSelected ? Colors.white : AppColors.textSecondary,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.5,
+                        ),
                       ),
                     ),
                   ),

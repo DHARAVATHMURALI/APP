@@ -303,6 +303,7 @@ class _AnnouncementCardState extends State<AnnouncementCard>
 // ── Language chip selector ────────────────────────────────────────────────────
 
 class _LangChips extends StatelessWidget {
+  /// Languages that actually have content for this card.
   final List<String> availableLanguages;
   final String selectedLang;
   final ValueChanged<String> onSelected;
@@ -315,41 +316,46 @@ class _LangChips extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (availableLanguages.length <= 1) return const SizedBox.shrink();
+    final available = availableLanguages.toSet();
 
     return Row(
       children: [
         const Icon(Icons.translate, color: AppColors.textSecondary, size: 16),
         const SizedBox(width: 6),
-        ...availableLanguages.map((lang) {
-          final isSelected = lang == selectedLang;
+        // Always show all supported languages; disable ones with no content.
+        ...langDisplayNames.entries.map((entry) {
+          final lang       = entry.key;
+          final label      = entry.value;
+          final isEnabled  = available.contains(lang);
+          final isSelected = isEnabled && lang == selectedLang;
+
           return Padding(
             padding: const EdgeInsets.only(right: 6),
-            child: GestureDetector(
-              onTap: () => onSelected(lang),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 150),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                decoration: BoxDecoration(
-                  color: isSelected
-                      ? AppColors.railBlue
-                      : AppColors.darkBackground,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(
-                    color:
-                        isSelected ? AppColors.railBlue : AppColors.divider,
-                    width: 1.5,
+            child: Opacity(
+              opacity: isEnabled ? 1.0 : 0.35,
+              child: GestureDetector(
+                onTap: isEnabled ? () => onSelected(lang) : null,
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 150),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: isSelected
+                        ? AppColors.railBlue
+                        : AppColors.darkBackground,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: isSelected ? AppColors.railBlue : AppColors.divider,
+                      width: 1.5,
+                    ),
                   ),
-                ),
-                child: Text(
-                  langDisplayNames[lang] ?? lang.toUpperCase(),
-                  style: TextStyle(
-                    color:
-                        isSelected ? Colors.white : AppColors.textSecondary,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.5,
+                  child: Text(
+                    label,
+                    style: TextStyle(
+                      color: isSelected ? Colors.white : AppColors.textSecondary,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.5,
+                    ),
                   ),
                 ),
               ),

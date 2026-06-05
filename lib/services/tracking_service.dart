@@ -436,7 +436,7 @@ void trackingServiceEntryPoint(ServiceInstance service) async {
     periodicTimer?.cancel();
     _postTrackingUpdate(phoneNumber);
     periodicTimer = Timer.periodic(
-      const Duration(minutes: 1),
+      const Duration(hours: 1),
       (_) => _postTrackingUpdate(phoneNumber),
     );
     debugPrint('[TrackingBG] Timer started for $phoneNumber');
@@ -656,10 +656,10 @@ class TrackingService {
     debugPrint('[TRACKING] ✓ GPS stream attached');
     debugPrint('[TRACKING] Firing immediate tracking POST ...');
 
-    // Fire immediately, then every 1 minute — same cadence as background service
+    // Fire immediately, then every 1 hour — same cadence as background service
     await _postTrackingUpdate(phoneNumber);
 
-    _debugTimer = Timer.periodic(const Duration(minutes: 1), (_) {
+    _debugTimer = Timer.periodic(const Duration(hours: 1), (_) {
       debugPrint('[TRACKING] Timer tick — posting tracking update');
       _postTrackingUpdate(phoneNumber);
     });
