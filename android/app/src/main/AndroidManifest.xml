@@ -13,6 +13,7 @@
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN"/>
     <!-- Required for showing push notifications on Android 13+ -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
 
     <application
         android:label="suraksha_voice"
@@ -43,7 +44,7 @@
         <!-- FCM: default notification channel for Android 8+ -->
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"
-            android:value="suraksha_alerts" />
+            android:value="suraksha_alerts_v2" />
 
         <!-- flutter_background_service: location-type foreground service for 1-min tracking -->
         <service

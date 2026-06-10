@@ -113,13 +113,14 @@ Future<void> _initBgLocalNotifications() async {
   final plugin = _bgLocalNotif!.resolvePlatformSpecificImplementation<
       AndroidFlutterLocalNotificationsPlugin>();
 
-  // High-importance alerts channel (same ID as main isolate)
+  // Same channel ID and sound as NotificationService in the main isolate.
   await plugin?.createNotificationChannel(const AndroidNotificationChannel(
-    'suraksha_alerts',
+    'suraksha_alerts_v2',
     'Suraksha Alerts',
     description: 'Live railway alerts and announcements',
     importance: Importance.high,
     playSound: true,
+    sound: RawResourceAndroidNotificationSound('buzzer'),
     enableVibration: true,
     showBadge: true,
   ));
@@ -300,7 +301,7 @@ void _showBgAnnouncement(RtdbAnnouncement ann) {
     ann.summaryMessage,
     NotificationDetails(
       android: AndroidNotificationDetails(
-        'suraksha_alerts', 'Suraksha Alerts',
+        'suraksha_alerts_v2', 'Suraksha Alerts',
         channelDescription: 'Live railway alerts and announcements',
         importance: Importance.high,
         priority: Priority.high,
@@ -330,7 +331,7 @@ void _showBgCongestion(RtdbCongestion cong) {
     '${cong.zoneId} overcrowded with ${cong.peopleCount} people',
     NotificationDetails(
       android: AndroidNotificationDetails(
-        'suraksha_alerts', 'Suraksha Alerts',
+        'suraksha_alerts_v2', 'Suraksha Alerts',
         channelDescription: 'Live railway alerts and announcements',
         importance: Importance.high,
         priority: Priority.high,

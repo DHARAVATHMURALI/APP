@@ -48,9 +48,11 @@ class NotificationService {
   static final GlobalKey<NavigatorState> navigatorKey =
       GlobalKey<NavigatorState>();
 
-  static const _channelId = 'suraksha_alerts';
+  static const _channelId = 'suraksha_alerts_v2';
   static const _channelName = 'Suraksha Alerts';
   static const _channelDesc = 'Live railway alerts and announcements';
+
+  static const _buzzerSound = RawResourceAndroidNotificationSound('buzzer');
 
   final _localNotif = FlutterLocalNotificationsPlugin();
 
@@ -170,17 +172,19 @@ class NotificationService {
     }
     debugPrint('[ FB - NOTIF] Android plugin resolved — creating channels ...');
 
-    // High-importance channel for alerts and RTDB notifications
+    // Fresh channel ID (suraksha_alerts_v2) — never existed on any device,
+    // so it is always created for the first time with the buzzer sound locked in.
     await plugin.createNotificationChannel(const AndroidNotificationChannel(
       _channelId,
       _channelName,
       description: _channelDesc,
       importance: Importance.high,
       playSound: true,
+      sound: _buzzerSound,
       enableVibration: true,
       showBadge: true,
     ));
-    debugPrint('[ FB - NOTIF] ✓ Channel created: $_channelId (high importance)');
+    debugPrint('[ FB - NOTIF] ✓ Channel created: $_channelId (buzzer sound)');
 
     // Silent persistent channel for the location foreground service
     await plugin.createNotificationChannel(const AndroidNotificationChannel(
@@ -222,6 +226,7 @@ class NotificationService {
           largeIcon: const DrawableResourceAndroidBitmap('@mipmap/ic_launcher'),
           styleInformation: BigTextStyleInformation(n.body ?? ''),
           enableVibration: true,
+          playSound: true,
         ),
       ),
       payload: _encodeQueryPayload(message.data),
@@ -392,6 +397,7 @@ class NotificationService {
             largeIcon: const DrawableResourceAndroidBitmap('@mipmap/ic_launcher'),
             styleInformation: BigTextStyleInformation(body),
             enableVibration: true,
+            playSound: true,
           ),
         ),
         payload: jsonEncode({
@@ -437,6 +443,7 @@ class NotificationService {
             largeIcon: const DrawableResourceAndroidBitmap('@mipmap/ic_launcher'),
             styleInformation: BigTextStyleInformation(body),
             enableVibration: true,
+            playSound: true,
           ),
         ),
         payload: jsonEncode({

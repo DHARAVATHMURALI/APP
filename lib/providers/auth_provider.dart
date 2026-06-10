@@ -101,7 +101,7 @@ class AuthProvider extends ChangeNotifier {
         notifyListeners();
         return true;
       } else {
-        _errorMessage = 'Failed to send OTP. Check your mobile number and try again.';
+        _errorMessage = 'Failed, please try again later';
         _state = AuthState.unauthenticated;
         notifyListeners();
         return false;

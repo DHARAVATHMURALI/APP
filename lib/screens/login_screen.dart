@@ -14,8 +14,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:provider/provider.dart';
+import '../providers/auth_provider.dart';
 import '../providers/settings_provider.dart';
 import '../services/api_service.dart';
+import '../services/tracking_service.dart';
 import '../theme/app_theme.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -177,14 +179,14 @@ class _LoginScreenState extends State<LoginScreen> {
       );
 
       if (!mounted) return;
-      setState(() => _loading = false);
 
-      Navigator.pushNamed(context, '/otp', arguments: {
-        'phoneNumber': phone,
-        'latitude':    _latitude!,
-        'longitude':   _longitude!,
-        'platform':    _selectedPlatform,
-      });
+      final auth = context.read<AuthProvider>();
+      await auth.markLoggedInSession(mobile: phone);
+      await TrackingService.instance.startTracking(phone);
+
+      if (!mounted) return;
+      setState(() => _loading = false);
+      Navigator.pushNamedAndRemoveUntil(context, '/feed', (_) => false);
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() { _loading = false; _error = e.message; });
@@ -253,36 +255,37 @@ class _LoginScreenState extends State<LoginScreen> {
                 const SizedBox(height: 6),
                 const Center(
                   child: Text(
-                    'Login with WhatsApp OTP',
+                    // 'Login with WhatsApp OTP',
+                    'Login with Mobile Number',
                     style: TextStyle(color: AppColors.textSecondary, fontSize: 14),
                   ),
                 ),
                 const SizedBox(height: 48),
 
                 // ── WhatsApp badge ───────────────────────────────────────────
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF075E54).withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: const Color(0xFF25D366).withValues(alpha: 0.3),
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      Image.asset('assets/images/whatsapp_logo.png', width: 22, height: 22),
-                      const SizedBox(width: 10),
-                      const Expanded(
-                        child: Text(
-                          "We'll send a one-time password to your WhatsApp number.",
-                          style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 28),
+                // Container(
+                //   padding: const EdgeInsets.all(14),
+                //   decoration: BoxDecoration(
+                //     color: const Color(0xFF075E54).withValues(alpha: 0.15),
+                //     borderRadius: BorderRadius.circular(12),
+                //     border: Border.all(
+                //       color: const Color(0xFF25D366).withValues(alpha: 0.3),
+                //     ),
+                //   ),
+                //   child: Row(
+                //     children: [
+                //       Image.asset('assets/images/whatsapp_logo.png', width: 22, height: 22),
+                //       const SizedBox(width: 10),
+                //       const Expanded(
+                //         child: Text(
+                //           "We'll send a one-time password to your WhatsApp number.",
+                //           style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+                //         ),
+                //       ),
+                //     ],
+                //   ),
+                // ),
+                // const SizedBox(height: 28),
 
                 // ── Mobile input ─────────────────────────────────────────────
                 const Text(
@@ -446,7 +449,8 @@ class _LoginScreenState extends State<LoginScreen> {
                             ),
                           )
                         : const Text(
-                            'Send OTP via WhatsApp',
+                          'Login',
+                            // 'Send OTP via WhatsApp',
                             style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
                           ),
                   ),

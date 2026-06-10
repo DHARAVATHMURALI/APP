@@ -11,8 +11,10 @@
 //   This screen listens to NotificationProvider and scrolls the highlighted
 //   card into view using Scrollable.ensureVisible on its GlobalKey.
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
 
 import '../providers/announcement_provider.dart';
@@ -110,6 +112,12 @@ class _FeedScreenState extends State<FeedScreen> {
         FirebaseRtdbService.instance.startListening().catchError((Object e) {
           debugPrint('RTDB: startListening error: $e');
         });
+        // Ask Android to exempt this app from battery optimisation so the
+        // background service keeps running after the app is swiped away.
+        // Skipped in debug (no background service in debug mode).
+        // Android remembers the user's choice — this is a no-op on all
+        // subsequent opens once the user has tapped Allow.
+        _requestBatteryOptimizationExemption();
       });
     }
   }
@@ -122,6 +130,16 @@ class _FeedScreenState extends State<FeedScreen> {
     // Stop RTDB listeners — covers both logout and normal route pop
     FirebaseRtdbService.instance.stopListening();
     super.dispose();
+  }
+
+  // ── Battery optimisation exemption ────────────────────────────────────────
+
+  Future<void> _requestBatteryOptimizationExemption() async {
+    if (kDebugMode) return;
+    final status = await Permission.ignoreBatteryOptimizations.status;
+    if (!status.isGranted) {
+      await Permission.ignoreBatteryOptimizations.request();
+    }
   }
 
   // ── Data fetching ──────────────────────────────────────────────────────────

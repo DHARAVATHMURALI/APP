@@ -238,7 +238,8 @@ class ApiService {
       }
       final msg = decoded['message'] as String? ??
           decoded['error'] as String? ??
-          'Failed to send OTP (${response.statusCode})';
+          decoded['detail'] as String? ??
+          'Failed, please try again later (${response.statusCode})';
       throw ApiException(response.statusCode, msg);
     } catch (e) {
       debugPrint('── SEND OTP ERROR ─────────────────────────');
@@ -280,6 +281,7 @@ class ApiService {
       }
       final msg = decoded['message'] as String? ??
           decoded['error'] as String? ??
+          decoded['detail'] as String? ??
           'OTP verification failed (${response.statusCode})';
       throw ApiException(response.statusCode, msg);
     } catch (e) {
