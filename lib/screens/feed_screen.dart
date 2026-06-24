@@ -26,6 +26,7 @@ import '../providers/settings_provider.dart';
 import '../providers/bluetooth_provider.dart';
 import '../services/firebase_rtdb_service.dart';
 import '../services/notification_service.dart';
+import '../services/tracking_service.dart';
 import '../models/train_announcement.dart';
 import '../theme/app_theme.dart';
 import '../widgets/announcement_card.dart';
@@ -67,10 +68,30 @@ class _FeedScreenState extends State<FeedScreen> {
 
   // ── Logout ────────────────────────────────────────────────────────────────
 
+  bool _isLoggingOut = false;
+
   Future<void> _logout() async {
-    await context.read<AuthProvider>().logout();
-    if (!mounted) return;
-    Navigator.pushNamedAndRemoveUntil(context, '/login', (_) => false);
+    if (_isLoggingOut) return;
+    _isLoggingOut = true;
+    try {
+      final phone = context.read<AuthProvider>().user?.mobile ?? '';
+      // 1. Call logout API + stop background tracking
+      await TrackingService.instance.logoutAndStop(phone);
+      if (!mounted) return;
+      // 2. Clear local session
+      await context.read<AuthProvider>().logout();
+      if (!mounted) return;
+      Navigator.pushNamedAndRemoveUntil(context, '/login', (_) => false);
+    } catch (e) {
+      _isLoggingOut = false;
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Logout failed. Please try again.'),
+          backgroundColor: AppColors.priorityHighContainer,
+        ),
+      );
+    }
   }
 
   // ── Lifecycle ──────────────────────────────────────────────────────────────

@@ -63,6 +63,35 @@
           ]
         }
       }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:949121944787:android:00612dbc9deb343d64d826",
+        "android_client_info": {
+          "package_name": "com.tridemobility.suraksha"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "949121944787-2unnq4nhifc1knhqk6l6hhehia0kk3hj.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB8Ww0GIsK3lg9VW3YEaEoTM1gqXKJuXis"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "949121944787-2unnq4nhifc1knhqk6l6hhehia0kk3hj.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
     }
   ],
   "configuration_version": "1"

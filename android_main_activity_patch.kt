@@ -22,7 +22,7 @@
  * ═══════════════════════════════════════════════════════════════════════
  */
 
-package com.example.suraksha_voice   // ← replace with your actual package name
+package com.tridemobility.suraksha
 
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager

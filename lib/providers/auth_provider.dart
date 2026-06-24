@@ -101,7 +101,7 @@ class AuthProvider extends ChangeNotifier {
         notifyListeners();
         return true;
       } else {
-        _errorMessage = 'Failed, please try again later';
+        _errorMessage = 'Network error, please try again later';
         _state = AuthState.unauthenticated;
         notifyListeners();
         return false;
