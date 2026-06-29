@@ -357,19 +357,19 @@ class _OtpScreenState extends State<OtpScreen> {
               const Spacer(),
 
               // ── Demo mode skip ─────────────────────────────────────────
-              Center(
-                child: TextButton(
-                  onPressed: () =>
-                      Navigator.pushReplacementNamed(context, '/feed'),
-                  child: const Text(
-                    'Continue without login (Demo mode)',
-                    style: TextStyle(
-                      color: AppColors.textSecondary,
-                      fontSize: 12,
-                    ),
-                  ),
-                ),
-              ),
+              // Center(
+              //   child: TextButton(
+              //     onPressed: () =>
+              //         Navigator.pushReplacementNamed(context, '/feed'),
+              //     child: const Text(
+              //       'Continue without login (Demo mode)',
+              //       style: TextStyle(
+              //         color: AppColors.textSecondary,
+              //         fontSize: 12,
+              //       ),
+              //     ),
+              //   ),
+              // ),
               const SizedBox(height: 8),
             ],
           ),
