@@ -24,6 +24,7 @@ class OtpScreen extends StatefulWidget {
 class _OtpScreenState extends State<OtpScreen> {
   final _otpCtrl = TextEditingController();
   bool _loading = false;
+  String _loadingMessage = '';
   String? _error;
 
   // Route arguments
@@ -97,6 +98,19 @@ class _OtpScreenState extends State<OtpScreen> {
     return ApiService(baseUrl: settings.serverUrl, apiKey: settings.apiKey);
   }
 
+  String _friendlyError(Object e) {
+    final s = e.toString();
+    if (s.contains('TimeoutException') || s.contains('timed out')) {
+      return 'Server is taking too long. Please try again in a moment.';
+    }
+    if (s.contains('SocketException') ||
+        s.contains('Failed host lookup') ||
+        s.contains('Connection refused')) {
+      return 'No internet connection. Please check your network and try again.';
+    }
+    return 'Something went wrong. Please try again.';
+  }
+
   // ── Verify OTP ────────────────────────────────────────────────────────────
 
   Future<void> _verify() async {
@@ -107,7 +121,7 @@ class _OtpScreenState extends State<OtpScreen> {
       return;
     }
 
-    setState(() { _loading = true; _error = null; });
+    setState(() { _loading = true; _loadingMessage = 'Verifying OTP…'; _error = null; });
 
     try {
       await _api.verifyOtpDirect(
@@ -117,6 +131,9 @@ class _OtpScreenState extends State<OtpScreen> {
       await auth.markLoggedInSession(
         mobile: _phoneNumber,
       );
+
+      if (!mounted) return;
+      setState(() { _loadingMessage = 'Logging in…'; });
 
       // Start 1-minute location tracking now that the user is logged in
       await TrackingService.instance.startTracking(_phoneNumber);
@@ -129,7 +146,7 @@ class _OtpScreenState extends State<OtpScreen> {
       setState(() { _loading = false; _error = e.message; });
     } catch (e) {
       if (!mounted) return;
-      setState(() { _loading = false; _error = e.toString(); });
+      setState(() { _loading = false; _error = _friendlyError(e); });
     }
   }
 
@@ -138,7 +155,7 @@ class _OtpScreenState extends State<OtpScreen> {
   Future<void> _resend() async {
     if (!_canResend) return;
 
-    setState(() { _loading = true; _error = null; });
+    setState(() { _loading = true; _loadingMessage = 'Resending OTP…'; _error = null; });
 
     try {
       await _api.sendOtpWithLocation(
@@ -157,7 +174,7 @@ class _OtpScreenState extends State<OtpScreen> {
       setState(() { _loading = false; _error = e.message; });
     } catch (e) {
       if (!mounted) return;
-      setState(() { _loading = false; _error = e.toString(); });
+      setState(() { _loading = false; _error = _friendlyError(e); });
     }
   }
 
@@ -311,13 +328,26 @@ class _OtpScreenState extends State<OtpScreen> {
                     elevation: 0,
                   ),
                   child: _loading
-                      ? const SizedBox(
-                          width: 22,
-                          height: 22,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2.5,
-                            color: Colors.white,
-                          ),
+                      ? Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            const SizedBox(
+                              width: 18, height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Text(
+                              _loadingMessage,
+                              style: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ],
                         )
                       : const Text(
                           'Verify & Login',
@@ -333,25 +363,27 @@ class _OtpScreenState extends State<OtpScreen> {
 
               // ── Resend OTP ─────────────────────────────────────────────
               Center(
-                child: _canResend
-                    ? TextButton(
-                        onPressed: _loading ? null : _resend,
-                        child: const Text(
-                          'Resend OTP',
-                          style: TextStyle(
-                            color: AppColors.railBlue,
-                            fontWeight: FontWeight.w600,
-                            fontSize: 14,
+                child: _loading
+                    ? const SizedBox.shrink()
+                    : _canResend
+                        ? TextButton(
+                            onPressed: _resend,
+                            child: const Text(
+                              'Resend OTP',
+                              style: TextStyle(
+                                color: AppColors.railBlue,
+                                fontWeight: FontWeight.w600,
+                                fontSize: 14,
+                              ),
+                            ),
+                          )
+                        : Text(
+                            'Resend OTP in $_timerLabel',
+                            style: const TextStyle(
+                              color: AppColors.textSecondary,
+                              fontSize: 13,
+                            ),
                           ),
-                        ),
-                      )
-                    : Text(
-                        'Resend OTP in $_timerLabel',
-                        style: const TextStyle(
-                          color: AppColors.textSecondary,
-                          fontSize: 13,
-                        ),
-                      ),
               ),
 
               const Spacer(),

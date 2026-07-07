@@ -35,6 +35,7 @@ class _LoginScreenState extends State<LoginScreen> {
   ];
 
   bool    _loading          = false;
+  String  _loadingMessage   = '';
   String? _error;
   String  _selectedPlatform = 'Platform 1';
 
@@ -147,6 +148,21 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
+  // ── Error helper ───────────────────────────────────────────────────────────
+
+  String _friendlyError(Object e) {
+    final s = e.toString();
+    if (s.contains('TimeoutException') || s.contains('timed out')) {
+      return 'Server is taking too long. Please try again in a moment.';
+    }
+    if (s.contains('SocketException') ||
+        s.contains('Failed host lookup') ||
+        s.contains('Connection refused')) {
+      return 'No internet connection. Please check your network and try again.';
+    }
+    return 'Something went wrong. Please try again.';
+  }
+
   // ── Submit ─────────────────────────────────────────────────────────────────
 
   Future<void> _submit() async {
@@ -157,7 +173,7 @@ class _LoginScreenState extends State<LoginScreen> {
       return;
     }
 
-    setState(() { _loading = true; _error = null; });
+    setState(() { _loading = true; _loadingMessage = 'Sending OTP…'; _error = null; });
 
     final settings = context.read<SettingsProvider>();
     final api      = ApiService(
@@ -189,7 +205,7 @@ class _LoginScreenState extends State<LoginScreen> {
       setState(() { _loading = false; _error = e.message; });
     } catch (e) {
       if (!mounted) return;
-      setState(() { _loading = false; _error = e.toString(); });
+      setState(() { _loading = false; _error = _friendlyError(e); });
     }
   }
 
@@ -439,16 +455,29 @@ class _LoginScreenState extends State<LoginScreen> {
                       elevation: 0,
                     ),
                     child: _loading
-                        ? const SizedBox(
-                            width: 22, height: 22,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2.5,
-                              color:       Colors.white,
-                            ),
+                        ? Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              const SizedBox(
+                                width: 18, height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Text(
+                                _loadingMessage,
+                                style: const TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w600,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ],
                           )
                         : const Text(
-                          'Login',
-                            // 'Send OTP via WhatsApp',
+                            'Login',
                             style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
                           ),
                   ),
