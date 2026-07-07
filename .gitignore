@@ -47,3 +47,7 @@ app.*.map.json
 # Keystore - never commit this
 *.jks
 *.keystore
+
+# Heap dump files
+*.hprof
+java_pid*.hprof
