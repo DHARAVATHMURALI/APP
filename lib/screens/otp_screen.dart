@@ -4,6 +4,7 @@
 // Expects route arguments: { phoneNumber, latitude, longitude, platform }
 
 import 'dart:async';
+import 'package:firebase_auth/firebase_auth.dart' hide AuthProvider;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -124,10 +125,26 @@ class _OtpScreenState extends State<OtpScreen> {
     setState(() { _loading = true; _loadingMessage = 'Verifying OTP…'; _error = null; });
 
     try {
-      await _api.verifyOtpDirect(
+      final result = await _api.verifyOtpDirect(
         phoneNumber: _phoneNumber,
         otp: otp,
       );
+
+      // Sign into Firebase with the custom token returned by the backend.
+      // This satisfies the "auth != null" database rule so the announcements
+      // listener can read data and push notifications flow through.
+      final firebaseToken = result['firebase_token'] as String?;
+      if (firebaseToken != null && firebaseToken.isNotEmpty) {
+        try {
+          final userCredential = await FirebaseAuth.instance.signInWithCustomToken(firebaseToken);
+          debugPrint('FB - [OtpScreen] Firebase sign-in SUCCESS — uid: ${userCredential.user?.uid}');
+        } catch (fbError) {
+          debugPrint('FB - [OtpScreen] Firebase sign-in ERROR — $fbError');
+        }
+      } else {
+        debugPrint('FB - [OtpScreen] Firebase sign-in SKIPPED — no firebase_token in response');
+      }
+
       await auth.markLoggedInSession(
         mobile: _phoneNumber,
       );

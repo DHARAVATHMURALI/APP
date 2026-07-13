@@ -110,7 +110,7 @@ class _SplashScreenState extends State<SplashScreen>
 
               // App name
               const Text(
-                'Suraksha Voice',
+                'SurakshaAI Voice',
                 style: TextStyle(
                   color: AppColors.textPrimary,
                   fontSize: 36,

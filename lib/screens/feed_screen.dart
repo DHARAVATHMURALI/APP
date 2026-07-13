@@ -363,7 +363,7 @@ class _FeedScreenState extends State<FeedScreen> {
             SizedBox(width: 6),
             Flexible(
               child: Text(
-                'Suraksha Voice',
+                'SurakshaAi Voice',
                 style: TextStyle(
                   color: AppColors.textPrimary,
                   fontSize: 18,
@@ -375,13 +375,13 @@ class _FeedScreenState extends State<FeedScreen> {
           ],
         ),
         actions: [
-          const ZoneIndicator(),
-          const SizedBox(width: 2),
-          _AutoPlayToggle(
-            autoPlay: settings.autoPlay,
-            onToggle: () => settings.toggleAutoPlay(),
-          ),
-          const SizedBox(width: 2),
+          // const ZoneIndicator(),
+          // const SizedBox(width: 2),
+          // _AutoPlayToggle(
+          //   autoPlay: settings.autoPlay,
+          //   onToggle: () => settings.toggleAutoPlay(),
+          // ),
+          // const SizedBox(width: 2),
           Consumer<AnnouncementProvider>(
             builder: (context, provider, _) => IconButton(
               icon: provider.isLoading
@@ -396,22 +396,27 @@ class _FeedScreenState extends State<FeedScreen> {
               onPressed: provider.isLoading ? null : _fetchAll,
             ),
           ),
+          
           PopupMenuButton<String>(
             tooltip: 'Menu',
             icon: const Icon(Icons.more_vert, color: AppColors.textSecondary),
             onSelected: (value) {
               if (value == 'settings') {
                 Navigator.pushNamed(context, '/settings');
+              } else if (value == 'account') {
+                Navigator.pushNamed(context, '/account');
               } else if (value == 'logout') {
                 _logout();
               }
             },
             itemBuilder: (context) => const [
-              PopupMenuItem<String>(value: 'settings', child: Text('Settings')),
+              // PopupMenuItem<String>(value: 'settings', child: Text('Settings')),
+              PopupMenuItem<String>(value: 'account', child: Text('Account')),
               PopupMenuItem<String>(value: 'logout', child: Text('Logout')),
             ],
           ),
         ],
+     
       ),
 
       // ── Body ───────────────────────────────────────────────────────────────

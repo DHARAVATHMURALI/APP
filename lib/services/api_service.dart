@@ -252,8 +252,9 @@ class ApiService {
   // ── Verify OTP ──────────────────────────────────────────────────────────
 
   /// POST /verify-otp — verifies the 6-digit code.
+  /// Returns the full decoded response map (includes firebase_token).
   /// Throws [ApiException] on failure.
-  Future<String> verifyOtpDirect({
+  Future<Map<String, dynamic>> verifyOtpDirect({
     required String phoneNumber,
     required String otp,
   }) async {
@@ -277,7 +278,7 @@ class ApiService {
 
       final decoded = _decodeBody(response);
       if (response.statusCode == 200 || response.statusCode == 201) {
-        return decoded['message'] as String? ?? 'Verified';
+        return decoded;
       }
       final msg = decoded['message'] as String? ??
           decoded['error'] as String? ??

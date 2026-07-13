@@ -15,6 +15,7 @@ import 'providers/notification_provider.dart';
 import 'providers/settings_provider.dart';
 import 'services/notification_service.dart';
 import 'services/tracking_service.dart';
+import 'screens/account_screen.dart';
 import 'screens/feed_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/otp_screen.dart';
@@ -110,7 +111,7 @@ class SurakshaVoiceApp extends StatelessWidget {
         ),
       ],
       child: MaterialApp(
-        title: 'Suraksha Voice',
+        title: 'SurakshaAI Voice',
         theme: AppTheme.dark,
         debugShowCheckedModeBanner: false,
         navigatorKey: NotificationService.navigatorKey,
@@ -121,6 +122,7 @@ class SurakshaVoiceApp extends StatelessWidget {
           '/otp':           (context) => const OtpScreen(),
           '/feed':          (context) => const FeedScreen(),
           '/settings':      (context) => const SettingsScreen(),
+          '/account':       (context) => const AccountScreen(),
           '/speaker-setup': (context) => const SpeakerSetupScreen(),
         },
       ),

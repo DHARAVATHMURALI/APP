@@ -256,7 +256,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 // ── Title ────────────────────────────────────────────────────
                 const Center(
                   child: Text(
-                    'Suraksha Voice',
+                    'SurakshaAI Voice',
                     style: TextStyle(
                       color:       AppColors.textPrimary,
                       fontSize:    28,

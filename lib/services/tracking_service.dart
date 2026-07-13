@@ -575,7 +575,7 @@ class TrackingService {
         autoStart:                       false,
         isForegroundMode:                true,
         notificationChannelId:           'suraksha_tracking_channel',
-        initialNotificationTitle:        'Suraksha Voice',
+        initialNotificationTitle:        'SurakshaAI Voice',
         initialNotificationContent:      'Location tracking is active',
         foregroundServiceNotificationId: 901,
       ),
