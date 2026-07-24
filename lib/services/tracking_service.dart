@@ -1,6 +1,6 @@
 // lib/services/tracking_service.dart
 //
-// 1-minute periodic user location tracking that works on any screen,
+// 10-second periodic user location tracking that works on any screen,
 // in foreground, background, and minimized states until logout.
 //
 // ── How live location works ───────────────────────────────────────────────────
@@ -9,7 +9,7 @@
 // isolate and writes every GPS fix into the top-level [_bgLatestPosition]
 // variable (updated in real-time as the device moves — every few seconds).
 //
-// Every 60 seconds the Timer reads [_bgLatestPosition] (always the freshest
+// Every 10 seconds the Timer reads [_bgLatestPosition] (always the freshest
 // available coordinate) and POSTs it to the tracking API.  On the very first
 // tick, if the stream has not yet fired, it falls back to a one-shot
 // getCurrentPosition() call so the first API call is never skipped.
@@ -19,6 +19,9 @@
 //   • Battery-safe: GPS hardware is already warm; no cold-start per tick
 //   • Reliable    : stream + getCurrentPosition fallback covers edge cases
 //
+// Each POST uses a 10s request timeout with a single 2s-backoff retry, so a
+// stalled attempt can't stack into the next 10s tick under normal conditions.
+//
 // ── Background execution ──────────────────────────────────────────────────────
 //
 // Android: flutter_background_service runs this code as an Android foreground
@@ -26,7 +29,7 @@
 //          manifest keeps it alive even after the user swipes the app away.
 //
 // iOS    : Runs while the app is in the foreground or using Background App
-//          Refresh.  True 1-minute background execution is not guaranteed by
+//          Refresh.  True 10-second background execution is not guaranteed by
 //          iOS — this is a platform limitation.
 //
 // ── Tracking API ──────────────────────────────────────────────────────────────
@@ -431,14 +434,22 @@ void trackingServiceEntryPoint(ServiceInstance service) async {
     );
   }
 
-  // ── 3. 1-minute timer that POSTs the latest position ────────────────────
+  // ── 3. 10-second timer that POSTs the latest position ───────────────────
+  //
+  // onCaptured fires with the exact lat/lng used in each POST, so the main
+  // isolate's AppBar display always matches what was actually sent — not a
+  // newer GPS fix that arrived after the last tick.
+
+  void onCaptured(double lat, double lng) {
+    service.invoke('locationUpdate', {'latitude': lat, 'longitude': lng});
+  }
 
   void startTimer(String phoneNumber) {
     periodicTimer?.cancel();
-    _postTrackingUpdate(phoneNumber);
+    _postTrackingUpdate(phoneNumber, onCaptured: onCaptured);
     periodicTimer = Timer.periodic(
-      const Duration(hours: 1),
-      (_) => _postTrackingUpdate(phoneNumber),
+      const Duration(seconds: 10),
+      (_) => _postTrackingUpdate(phoneNumber, onCaptured: onCaptured),
     );
     debugPrint('[TrackingBG] Timer started for $phoneNumber');
   }
@@ -488,8 +499,15 @@ void trackingServiceEntryPoint(ServiceInstance service) async {
 //   latitude     – live GPS latitude
 //   longitude    – live GPS longitude
 //   platform     – always ""
+//
+// [onCaptured], if given, fires with the exact lat/lng used in this request —
+// callers use it to mirror the *sent* coordinate into the UI, so the AppBar
+// never shows a value newer/different than what was actually posted.
 
-Future<void> _postTrackingUpdate(String phoneNumber) async {
+Future<void> _postTrackingUpdate(
+  String phoneNumber, {
+  void Function(double lat, double lng)? onCaptured,
+}) async {
   try {
     // Use the stream-updated position; fall back to one-shot on first tick
     final bool usedStream = _bgLatestPosition != null;
@@ -498,6 +516,7 @@ Future<void> _postTrackingUpdate(String phoneNumber) async {
           desiredAccuracy: LocationAccuracy.high,
           timeLimit: const Duration(seconds: 15),
         );
+    onCaptured?.call(position.latitude, position.longitude);
 
     final requestBody = {
       'phoneNumber': phoneNumber,
@@ -515,29 +534,57 @@ Future<void> _postTrackingUpdate(String phoneNumber) async {
     debugPrint('[TRACKING] accuracy  : ${position.accuracy.toStringAsFixed(1)} m');
     debugPrint('[TRACKING] Request   : ${jsonEncode(requestBody)}');
 
-    final response = await http
-        .post(
-          Uri.parse(_trackingUrl),
-          headers: {'Content-Type': 'application/json'},
-          body: jsonEncode(requestBody),
-        )
-        .timeout(const Duration(seconds: 30));
+    // Retry once within this tick for transient network/DNS blips (e.g.
+    // "Failed host lookup" while switching towers/Wi-Fi) instead of dropping
+    // the update. Kept short (10s timeout, 2s backoff) so a retry can't
+    // realistically stack into the next 10s tick.
+    const retryDelays = [Duration(seconds: 2)];
+    for (int attempt = 0; ; attempt++) {
+      try {
+        final response = await http
+            .post(
+              Uri.parse(_trackingUrl),
+              headers: {'Content-Type': 'application/json'},
+              body: jsonEncode(requestBody),
+            )
+            .timeout(const Duration(seconds: 10));
 
-    debugPrint('[TRACKING] Status    : ${response.statusCode}');
-    debugPrint('[TRACKING] Response  : ${response.body}');
-    if (response.statusCode == 200 || response.statusCode == 201) {
-      debugPrint('[TRACKING] ✓ Location posted successfully');
-    } else {
-      debugPrint('[TRACKING] ✗ Unexpected status ${response.statusCode}');
+        debugPrint('[TRACKING] Status    : ${response.statusCode}');
+        debugPrint('[TRACKING] Response  : ${response.body}');
+        if (response.statusCode == 200 || response.statusCode == 201) {
+          debugPrint('[TRACKING] ✓ Location posted successfully');
+        } else {
+          debugPrint('[TRACKING] ✗ Unexpected status ${response.statusCode}');
+        }
+        debugPrint('────────────────────────────────────────────');
+        break;
+      } catch (e) {
+        if (attempt >= retryDelays.length) rethrow;
+        debugPrint('[TRACKING] ✗ Attempt ${attempt + 1} failed ($e) — '
+            'retrying in ${retryDelays[attempt].inSeconds}s');
+        await Future.delayed(retryDelays[attempt]);
+      }
     }
-    debugPrint('────────────────────────────────────────────');
   } catch (e) {
     debugPrint('── TRACKING API ERROR ──────────────────────');
     debugPrint('[TRACKING] URL  : $_trackingUrl');
     debugPrint('[TRACKING] ✗ Error type : ${e.runtimeType}');
     debugPrint('[TRACKING] ✗ Error      : $e');
+    debugPrint('[TRACKING] Will auto-resume on the next 10s tick once the network recovers');
     debugPrint('────────────────────────────────────────────');
   }
+}
+
+// ── Live location value for UI display (e.g. AppBar) ──────────────────────────
+//
+// Immutable holder for the latest known coordinate, exposed via
+// [TrackingService.liveLocation] so any widget can watch it with a
+// ValueListenableBuilder without pulling in the full tracking machinery.
+
+class LiveLocation {
+  final double latitude;
+  final double longitude;
+  const LiveLocation(this.latitude, this.longitude);
 }
 
 // ── TrackingService singleton (called from the main isolate) ──────────────────
@@ -546,10 +593,17 @@ class TrackingService {
   TrackingService._();
   static final TrackingService instance = TrackingService._();
 
+  /// Latest GPS fix, updated in real time from either the debug-mode
+  /// main-isolate stream or (via a 'locationUpdate' event) the background
+  /// service isolate. Watch with ValueListenableBuilder for live UI display.
+  final ValueNotifier<LiveLocation?> liveLocation =
+      ValueNotifier<LiveLocation?>(null);
+  bool _bgLocationListenerAttached = false;
+
   // ── Debug-mode main-isolate tracking (only used when kDebugMode == true) ──
   // In debug builds, flutter_background_service is not configured (it creates
   // a second Flutter engine that breaks DevTools). Instead, we run the same
-  // 1-minute timer + GPS stream directly in the main isolate.
+  // 10-second timer + GPS stream directly in the main isolate.
   StreamSubscription<Position>? _debugPositionSub;
   Timer? _debugTimer;
 
@@ -616,6 +670,17 @@ class TrackingService {
     final isRunning = await service.isRunning();
     debugPrint('[TRACKING] Background service already running: $isRunning');
 
+    if (!_bgLocationListenerAttached) {
+      _bgLocationListenerAttached = true;
+      service.on('locationUpdate').listen((event) {
+        final lat = (event?['latitude'] as num?)?.toDouble();
+        final lng = (event?['longitude'] as num?)?.toDouble();
+        if (lat != null && lng != null) {
+          liveLocation.value = LiveLocation(lat, lng);
+        }
+      });
+    }
+
     if (isRunning) {
       service.invoke('updatePhone', {'phoneNumber': phoneNumber});
       debugPrint('[TRACKING] ✓ Sent updatePhone event to background isolate');
@@ -657,15 +722,22 @@ class TrackingService {
     debugPrint('[TRACKING] ✓ GPS stream attached');
     debugPrint('[TRACKING] Firing immediate tracking POST ...');
 
-    // Fire immediately, then every 1 hour — same cadence as background service
-    await _postTrackingUpdate(phoneNumber);
+    // onCaptured mirrors the exact lat/lng used in each POST into the AppBar,
+    // so the header always matches what was actually sent — not a newer GPS
+    // fix that arrived after the tick.
+    void onCaptured(double lat, double lng) {
+      liveLocation.value = LiveLocation(lat, lng);
+    }
 
-    _debugTimer = Timer.periodic(const Duration(hours: 1), (_) {
+    // Fire immediately, then every 10 seconds — same cadence as background service
+    await _postTrackingUpdate(phoneNumber, onCaptured: onCaptured);
+
+    _debugTimer = Timer.periodic(const Duration(seconds: 10), (_) {
       debugPrint('[TRACKING] Timer tick — posting tracking update');
-      _postTrackingUpdate(phoneNumber);
+      _postTrackingUpdate(phoneNumber, onCaptured: onCaptured);
     });
 
-    debugPrint('[TRACKING] ✓ 1-minute timer started');
+    debugPrint('[TRACKING] ✓ 10-second timer started');
     debugPrint('──────────────────────────────────────────────');
   }
 

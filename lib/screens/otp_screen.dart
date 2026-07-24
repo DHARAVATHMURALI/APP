@@ -221,7 +221,7 @@ class _OtpScreenState extends State<OtpScreen> {
         ),
       ),
       body: SafeArea(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -403,7 +403,7 @@ class _OtpScreenState extends State<OtpScreen> {
                           ),
               ),
 
-              const Spacer(),
+              const SizedBox(height: 40),
 
               // ── Demo mode skip ─────────────────────────────────────────
               // Center(

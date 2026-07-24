@@ -40,7 +40,7 @@ android {
 
     defaultConfig {
         applicationId = "com.tridemobility.suraksha"
-        minSdk = 23
+        minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
@@ -55,12 +55,6 @@ android {
             }
             isMinifyEnabled = false
             isShrinkResources = false
-        }
-    }
-
-    packaging {
-        jniLibs {
-            keepDebugSymbols += "**/*.so"
         }
     }
 }

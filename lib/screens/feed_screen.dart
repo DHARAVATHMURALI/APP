@@ -357,20 +357,42 @@ class _FeedScreenState extends State<FeedScreen> {
 
       // ── App Bar ────────────────────────────────────────────────────────────
       appBar: AppBar(
-        title: const Row(
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.campaign, color: AppColors.railBlue, size: 24),
-            SizedBox(width: 6),
-            Flexible(
-              child: Text(
-                'SurakshaAi Voice',
-                style: TextStyle(
-                  color: AppColors.textPrimary,
-                  fontSize: 18,
-                  fontWeight: FontWeight.w900,
+            const Row(
+              children: [
+                Icon(Icons.campaign, color: AppColors.railBlue, size: 24),
+                SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    'SurakshaAi Voice',
+                    style: TextStyle(
+                      color: AppColors.textPrimary,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w900,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
-                overflow: TextOverflow.ellipsis,
-              ),
+              ],
+            ),
+            // Live GPS coordinate — updates automatically as new fixes arrive
+            // from TrackingService (foreground debug tracker or background service).
+            ValueListenableBuilder<LiveLocation?>(
+              valueListenable: TrackingService.instance.liveLocation,
+              builder: (context, loc, _) {
+                if (loc == null) return const SizedBox.shrink();
+                return Text(
+                  'Lat: ${loc.latitude.toStringAsFixed(5)}  Lng: ${loc.longitude.toStringAsFixed(5)}',
+                  style: const TextStyle(
+                    color: AppColors.textSecondary,
+                    fontSize: 10,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                );
+              },
             ),
           ],
         ),

@@ -8,6 +8,7 @@
 //
 // The JWT is sent with every API call as `Authorization: Bearer <token>`.
 
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/auth_model.dart';
@@ -172,6 +173,12 @@ class AuthProvider extends ChangeNotifier {
     await prefs.remove(_keyMobile);
     await prefs.remove(_keyName);
     await prefs.remove(_keySessionLoggedIn);
+    try {
+      await FirebaseMessaging.instance.deleteToken();
+      print('[FB] FCM token deleted');
+    } catch (_) {
+      // Non-critical: don't block logout if FCM token deletion fails
+    }
     notifyListeners();
   }
 
