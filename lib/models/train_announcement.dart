@@ -11,7 +11,8 @@ enum AnnouncementType {
   delay,
   arrival,
   departure,
-  general;
+  general,
+  platformChange;
 
   String get displayName {
     switch (this) {
@@ -23,6 +24,8 @@ enum AnnouncementType {
         return 'DEPARTURE';
       case AnnouncementType.general:
         return 'GENERAL';
+      case AnnouncementType.platformChange:
+        return 'PF CHANGE';
     }
   }
 
@@ -36,6 +39,8 @@ enum AnnouncementType {
         return 'departure';
       case AnnouncementType.general:
         return 'general';
+      case AnnouncementType.platformChange:
+        return 'platform_change';
     }
   }
 }
@@ -98,6 +103,7 @@ class TrainAnnouncementResponse {
   final LangContentMap? delay;
   final LangContentMap? departure;
   final LangContentMap? general;
+  final LangContentMap? platformChange;
 
   final DateTime createdAt;
   final DateTime updatedAt;
@@ -114,6 +120,7 @@ class TrainAnnouncementResponse {
     this.delay,
     this.departure,
     this.general,
+    this.platformChange,
     required this.createdAt,
     required this.updatedAt,
     this.isDone = false,
@@ -201,6 +208,7 @@ class TrainAnnouncementResponse {
     LangContentMap? delayMap;
     LangContentMap? departureMap;
     LangContentMap? generalMap;
+    LangContentMap? platformChangeMap;
 
     if (i18n != null) {
       debugPrint('── i18n FOUND for train $trainNumber ── keys: ${i18n.keys.toList()}');
@@ -208,16 +216,20 @@ class TrainAnnouncementResponse {
       delayMap = parseLangMap(i18n['delay']);
       departureMap = parseLangMap(i18n['dep']) ?? parseLangMap(i18n['departure']);
       generalMap = parseLangMap(i18n['general']);
+      platformChangeMap = parseLangMap(i18n['platform_change']) ??
+          parseTypeField(json['platform_change']);
       debugPrint('   arrival langs: ${arrivalMap?.keys.toList()}');
       debugPrint('   delay langs:   ${delayMap?.keys.toList()}');
       debugPrint('   dep langs:     ${departureMap?.keys.toList()}');
       debugPrint('   general langs: ${generalMap?.keys.toList()}');
+      debugPrint('   platform_change langs: ${platformChangeMap?.keys.toList()}');
     } else {
       debugPrint('── NO i18n for train $trainNumber ── top-level keys: ${json.keys.toList()}');
       arrivalMap = parseTypeField(json['arrival']);
       delayMap = parseTypeField(json['delay']);
       departureMap = parseTypeField(json['departure']) ?? parseTypeField(json['dep']);
       generalMap = parseTypeField(json['general']);
+      platformChangeMap = parseTypeField(json['platform_change']);
     }
 
     return TrainAnnouncementResponse(
@@ -230,6 +242,7 @@ class TrainAnnouncementResponse {
       delay: delayMap,
       departure: departureMap,
       general: generalMap,
+      platformChange: platformChangeMap,
       createdAt: parseDate(json['created_at']),
       updatedAt: parseDate(json['updated_at']),
     );
@@ -248,6 +261,8 @@ class TrainAnnouncementResponse {
         return departure;
       case AnnouncementType.general:
         return general;
+      case AnnouncementType.platformChange:
+        return platformChange;
     }
   }
 
@@ -265,6 +280,7 @@ class TrainAnnouncementResponse {
     if (_hasContent(arrival)) types.add(AnnouncementType.arrival);
     if (_hasContent(departure)) types.add(AnnouncementType.departure);
     if (_hasContent(general)) types.add(AnnouncementType.general);
+    if (_hasContent(platformChange)) types.add(AnnouncementType.platformChange);
     return types;
   }
 
@@ -276,13 +292,15 @@ class TrainAnnouncementResponse {
     if (_hasContent(delay)) return AnnouncementType.delay;
     if (_hasContent(arrival)) return AnnouncementType.arrival;
     if (_hasContent(departure)) return AnnouncementType.departure;
+    if (_hasContent(general)) return AnnouncementType.general;
+    if (_hasContent(platformChange)) return AnnouncementType.platformChange;
     return AnnouncementType.general;
   }
 
   /// All language codes available across all types.
   List<String> get availableLanguages {
     final langs = <String>{};
-    for (final map in [arrival, delay, departure, general]) {
+    for (final map in [arrival, delay, departure, general, platformChange]) {
       if (map != null) langs.addAll(map.keys);
     }
     // Sort: eng first, then alphabetical
@@ -317,6 +335,7 @@ class TrainAnnouncementResponse {
       delay: delay,
       departure: departure,
       general: general,
+      platformChange: platformChange,
       createdAt: createdAt,
       updatedAt: updatedAt,
       isDone: isDone ?? this.isDone,

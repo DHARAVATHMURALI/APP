@@ -4,7 +4,7 @@
 //   Row 1: Station badge + Train number + Date
 //   Row 2: Train name
 //   Row 3: Language selector chips (ENG / HIN / TEL)
-//   Row 4: Announcement type chips (DELAY / ARRIVAL / DEPARTURE / GENERAL)
+//   Row 4: Announcement type chips (DELAY / ARRIVAL / DEPARTURE / GENERAL / PF CHANGE)
 //   Row 5: Selected type's text message
 //   Row 6: PLAY / REPEAT / DONE buttons
 
@@ -453,6 +453,8 @@ class _TypeChips extends StatelessWidget {
         return AppColors.priorityMedium;
       case AnnouncementType.general:
         return AppColors.doneGrey;
+      case AnnouncementType.platformChange:
+        return AppColors.platformChangeColor;
     }
   }
 }
