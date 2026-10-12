@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/auth_provider.dart';
 import '../services/tracking_service.dart';
+import '../services/update_service.dart';
 import '../theme/app_theme.dart';
 
 class SplashScreen extends StatefulWidget {
@@ -39,8 +40,57 @@ class _SplashScreenState extends State<SplashScreen>
     // Delay to let providers (especially AuthProvider) finish loading from prefs
     Future.delayed(const Duration(milliseconds: 2200), () {
       if (!mounted) return;
-      _navigateNext();
+      _checkForUpdateThenNavigate();
     });
+  }
+
+  Future<void> _checkForUpdateThenNavigate() async {
+    final result = await UpdateService.instance.checkForUpdate();
+    if (!mounted) return;
+
+    if (result.urgency == UpdateUrgency.none) {
+      _navigateNext();
+      return;
+    }
+
+    final forced = result.urgency == UpdateUrgency.force;
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => PopScope(
+        canPop: false,
+        child: AlertDialog(
+          backgroundColor: AppColors.cardBackground,
+          title: Text(
+            forced ? 'Update Required' : 'Update Available',
+            style: const TextStyle(color: AppColors.textPrimary),
+          ),
+          content: Text(
+            result.message ??
+                (forced
+                    ? 'A new version of the app is required to continue.'
+                    : 'A new version of the app is available.'),
+            style: const TextStyle(color: AppColors.textSecondary),
+          ),
+          actions: [
+            if (!forced)
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Later'),
+              ),
+            ElevatedButton(
+              onPressed: () => UpdateService.instance.openPlayStore(),
+              child: const Text('Update Now'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (!mounted) return;
+    if (!forced) {
+      _navigateNext();
+    }
   }
 
   void _navigateNext() {

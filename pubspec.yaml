@@ -45,6 +45,10 @@ dependencies:
   firebase_database: ^11.3.10
   flutter_local_notifications: ^17.0.0
 
+  # App version + Play Store redirect (in-app update prompt)
+  package_info_plus: ^8.0.0
+  url_launcher: ^6.3.0
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
