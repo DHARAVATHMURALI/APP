@@ -68,6 +68,7 @@ class RtdbAnnouncement {
   final RtdbTypeContent? departure;
   final RtdbTypeContent? delay;
   final RtdbTypeContent? general;
+  final RtdbTypeContent? platformChange;
 
   // i18n nested: announcementType → languageCode → content
   final Map<String, Map<String, RtdbI18nContent>> i18n;
@@ -84,6 +85,7 @@ class RtdbAnnouncement {
     this.departure,
     this.delay,
     this.general,
+    this.platformChange,
     this.i18n = const {},
   });
 
@@ -101,6 +103,24 @@ class RtdbAnnouncement {
         return RtdbTypeContent.fromJson(Map<String, dynamic>.from(raw));
       }
       return null;
+    }
+
+    RtdbTypeContent? parsePlatformChange(dynamic raw) {
+      final flat = parseType(raw);
+      if (flat != null && flat.textMsg.isNotEmpty) return flat;
+      if (raw is! Map) return flat;
+      final eng = raw['eng'];
+      if (eng is Map) {
+        final content = RtdbTypeContent.fromJson(Map<String, dynamic>.from(eng));
+        if (content.textMsg.isNotEmpty) return content;
+      }
+      for (final value in raw.values) {
+        if (value is Map) {
+          final content = RtdbTypeContent.fromJson(Map<String, dynamic>.from(value));
+          if (content.textMsg.isNotEmpty) return content;
+        }
+      }
+      return flat;
     }
 
     // Parse i18n: { "arrival": { "eng": {...}, "hin": {...} }, ... }
@@ -141,6 +161,7 @@ class RtdbAnnouncement {
       departure: parseType(json['departure']),
       delay: parseType(json['delay']),
       general: parseType(json['general']),
+      platformChange: parsePlatformChange(json['platform_change']),
       i18n: i18nMap,
     );
   }
@@ -157,6 +178,7 @@ class RtdbAnnouncement {
         if (departure != null) 'departure': departure!.toJson(),
         if (delay != null) 'delay': delay!.toJson(),
         if (general != null) 'general': general!.toJson(),
+        if (platformChange != null) 'platform_change': platformChange!.toJson(),
         'i18n': i18n.map(
           (type, langs) => MapEntry(
             type,
@@ -165,12 +187,23 @@ class RtdbAnnouncement {
         ),
       };
 
-  /// Short message for notification panel — highest-priority type first.
+  /// Short message for notification panel.
+  /// Platform change is shown first when present, then the existing
+  /// delay → arrival → departure → general message.
   String get summaryMessage {
+    final platformText = _platformChangeText();
+    final existingText = _existingOrderText();
+    if (platformText != null && existingText != null) {
+      return '$platformText\n\n$existingText';
+    }
+    return existingText ?? platformText ?? 'Announcement for $trainNumber $trainName';
+  }
+
+  /// Unchanged priority: delay, then arrival, then departure, then general.
+  String? _existingOrderText() {
     for (final type in [delay, arrival, departure, general]) {
       if (type != null && type.textMsg.isNotEmpty) return type.textMsg;
     }
-    // Fallback to i18n English content
     for (final typeKey in ['delay', 'arrival', 'departure', 'general']) {
       final langs = i18n[typeKey];
       if (langs != null) {
@@ -178,7 +211,19 @@ class RtdbAnnouncement {
         if (content != null && content.text.isNotEmpty) return content.text;
       }
     }
-    return 'Announcement for $trainNumber $trainName';
+    return null;
+  }
+
+  String? _platformChangeText() {
+    if (platformChange != null && platformChange!.textMsg.isNotEmpty) {
+      return platformChange!.textMsg;
+    }
+    final platformLangs = i18n['platform_change'];
+    if (platformLangs != null) {
+      final content = platformLangs['eng'] ?? platformLangs.values.firstOrNull;
+      if (content != null && content.text.isNotEmpty) return content.text;
+    }
+    return null;
   }
 
   /// Highest-priority type label for the notification.
