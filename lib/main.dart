@@ -18,7 +18,10 @@ import 'services/tracking_service.dart';
 import 'screens/account_screen.dart';
 import 'screens/feed_screen.dart';
 import 'screens/login_screen.dart';
+import 'screens/my_space_screen.dart';
 import 'screens/otp_screen.dart';
+import 'screens/platform_settings_screen.dart';
+import 'screens/search_screen.dart';
 import 'screens/settings_screen.dart';
 import 'screens/speaker_setup_screen.dart';
 import 'screens/splash_screen.dart';
@@ -121,7 +124,10 @@ class SurakshaVoiceApp extends StatelessWidget {
           '/login':         (context) => const LoginScreen(),
           '/otp':           (context) => const OtpScreen(),
           '/feed':          (context) => const FeedScreen(),
+          '/my-space':      (context) => const MySpaceScreen(),
+          '/search':        (context) => const SearchScreen(),
           '/settings':      (context) => const SettingsScreen(),
+          '/platform-settings': (context) => const PlatformSettingsScreen(),
           '/account':       (context) => const AccountScreen(),
           '/speaker-setup': (context) => const SpeakerSetupScreen(),
         },

@@ -54,6 +54,7 @@ class SettingsProvider extends ChangeNotifier {
   static const _keyApiKey = 'api_key';
   static const _keyAutoPlay = 'auto_play';
   static const _keyAudioMode = 'audio_output_mode';
+  static const _keySelectedPlatforms = 'selected_platforms';
 
   // ── Production defaults ───────────────────────────────────────────────────
   static const _defaultServerUrl =
@@ -65,6 +66,9 @@ class SettingsProvider extends ChangeNotifier {
   String _apiKey    = _defaultApiKey;
   bool   _autoPlay  = false;
   AudioOutputMode _audioMode = AudioOutputMode.phoneSpeaker;
+  Set<int> _selectedPlatforms = Set<int>.from(
+    List<int>.generate(10, (index) => index + 1),
+  );
 
   final bool _isLoading = false;
   String? _connectionStatus; // null = not tested, 'ok', 'fail', 'testing'
@@ -74,6 +78,7 @@ class SettingsProvider extends ChangeNotifier {
   String get apiKey    => _apiKey;
   bool   get autoPlay  => _autoPlay;
   AudioOutputMode get audioMode => _audioMode;
+  Set<int> get selectedPlatforms => Set.unmodifiable(_selectedPlatforms);
   bool   get isLoading => _isLoading;
   String? get connectionStatus => _connectionStatus;
 
@@ -97,6 +102,14 @@ class SettingsProvider extends ChangeNotifier {
     _serverUrl = prefs.getString(_keyServerUrl) ?? _defaultServerUrl;
     _apiKey    = prefs.getString(_keyApiKey)    ?? _defaultApiKey;
     _autoPlay  = prefs.getBool(_keyAutoPlay)    ?? false;
+    final savedPlatforms = prefs.getStringList(_keySelectedPlatforms);
+    if (savedPlatforms != null) {
+      _selectedPlatforms = savedPlatforms
+          .map(int.tryParse)
+          .whereType<int>()
+          .where((platform) => platform >= 1 && platform <= 10)
+          .toSet();
+    }
 
     final savedMode = prefs.getInt(_keyAudioMode);
     _audioMode = savedMode != null
@@ -104,6 +117,20 @@ class SettingsProvider extends ChangeNotifier {
         : AudioOutputMode.phoneSpeaker;
 
     notifyListeners();
+  }
+
+  Future<void> setSelectedPlatforms(Iterable<int> platforms) async {
+    _selectedPlatforms =
+        platforms.where((platform) => platform >= 1 && platform <= 10).toSet();
+    notifyListeners();
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(
+      _keySelectedPlatforms,
+      (_selectedPlatforms.toList()..sort())
+          .map((platform) => platform.toString())
+          .toList(),
+    );
   }
 
   // ── Setters ───────────────────────────────────────────────────────────────

@@ -20,17 +20,19 @@ import 'package:provider/provider.dart';
 import '../providers/announcement_provider.dart';
 import '../providers/alert_provider.dart';
 import '../providers/audio_provider.dart';
-import '../providers/auth_provider.dart';
 import '../providers/notification_provider.dart';
 import '../providers/settings_provider.dart';
+import '../providers/auth_provider.dart';
 import '../providers/bluetooth_provider.dart';
 import '../services/firebase_rtdb_service.dart';
 import '../services/notification_service.dart';
+import '../services/announcement_playback_service.dart';
 import '../services/tracking_service.dart';
 import '../models/train_announcement.dart';
 import '../theme/app_theme.dart';
 import '../widgets/announcement_card.dart';
 import '../widgets/alert_card.dart';
+import '../widgets/app_bottom_nav_bar.dart';
 import '../widgets/audio_player_bar.dart';
 import '../widgets/zone_indicator.dart';
 
@@ -42,6 +44,8 @@ class FeedScreen extends StatefulWidget {
 }
 
 class _FeedScreenState extends State<FeedScreen> {
+  int _selectedBottomNavIndex = 1;
+
   // ── Providers (cached to avoid repeated context.read) ─────────────────────
   late AudioProvider _audioProvider;
   late AnnouncementProvider _announcementProvider;
@@ -60,39 +64,10 @@ class _FeedScreenState extends State<FeedScreen> {
   ///               "alert_<id>"      →  the alert card
   final Map<String, GlobalKey> _cardKeys = {};
 
-  GlobalKey _keyFor(String id) =>
-      _cardKeys.putIfAbsent(id, () => GlobalKey());
+  GlobalKey _keyFor(String id) => _cardKeys.putIfAbsent(id, () => GlobalKey());
 
   // ── Init guard ────────────────────────────────────────────────────────────
   bool _didInit = false;
-
-  // ── Logout ────────────────────────────────────────────────────────────────
-
-  bool _isLoggingOut = false;
-
-  Future<void> _logout() async {
-    if (_isLoggingOut) return;
-    _isLoggingOut = true;
-    try {
-      final phone = context.read<AuthProvider>().user?.mobile ?? '';
-      // 1. Call logout API + stop background tracking
-      await TrackingService.instance.logoutAndStop(phone);
-      if (!mounted) return;
-      // 2. Clear local session
-      await context.read<AuthProvider>().logout();
-      if (!mounted) return;
-      Navigator.pushNamedAndRemoveUntil(context, '/login', (_) => false);
-    } catch (e) {
-      _isLoggingOut = false;
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Logout failed. Please try again.'),
-          backgroundColor: AppColors.priorityHighContainer,
-        ),
-      );
-    }
-  }
 
   // ── Lifecycle ──────────────────────────────────────────────────────────────
 
@@ -100,11 +75,11 @@ class _FeedScreenState extends State<FeedScreen> {
   void didChangeDependencies() {
     super.didChangeDependencies();
 
-    _audioProvider        = context.read<AudioProvider>();
+    _audioProvider = context.read<AudioProvider>();
     _announcementProvider = context.read<AnnouncementProvider>();
-    _settingsProvider     = context.read<SettingsProvider>();
-    _btProvider           = context.read<BluetoothProvider>();
-    _alertProvider        = context.read<AlertProvider>();
+    _settingsProvider = context.read<SettingsProvider>();
+    _btProvider = context.read<BluetoothProvider>();
+    _alertProvider = context.read<AlertProvider>();
 
     // Audio auto-play listener
     _audioProvider.addListener(_onAudioStateChanged);
@@ -120,6 +95,16 @@ class _FeedScreenState extends State<FeedScreen> {
     if (!_didInit) {
       _didInit = true;
       SchedulerBinding.instance.addPostFrameCallback((_) async {
+        final auth = context.read<AuthProvider>();
+        final api = _settingsProvider.apiService;
+        if (api != null && auth.isLoggedIn) {
+          NotificationService.instance.configureDeviceRegistration(
+            api: api,
+            authToken: auth.token,
+            userId: auth.userId,
+            mobile: auth.user?.mobile,
+          );
+        }
         // Fetch both REST APIs and wait for both to complete before highlighting.
         // This ensures the announcement/alert card exists in the list when the
         // glow fires — notification tap sets a pending highlight that is consumed below.
@@ -199,46 +184,20 @@ class _FeedScreenState extends State<FeedScreen> {
     AnnouncementType type, [
     String lang = 'eng',
   ]) {
-    _btProvider.routeAudioToBoundSpeaker().then((routed) {
-      if (!mounted) return;
-      if (_btProvider.hasBound && !_btProvider.isConnected) {
-        // ignore: use_build_context_synchronously — guarded by mounted check above
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Row(
-              children: [
-                const Icon(Icons.bluetooth_disabled,
-                    color: Colors.white, size: 16),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    '${_btProvider.binding!.deviceName} not connected. '
-                    'Playing through default output.',
-                    style: const TextStyle(fontSize: 13),
-                  ),
-                ),
-                TextButton(
-                  onPressed: () =>
-                      Navigator.pushNamed(context, '/speaker-setup'),
-                  child: const Text('FIX',
-                      style: TextStyle(color: AppColors.railBlueLight)),
-                ),
-              ],
-            ),
-            backgroundColor: AppColors.priorityHighContainer,
-            duration: const Duration(seconds: 4),
-          ),
-        );
-      }
-    });
-
-    _audioProvider.play(train, type, lang: lang);
+    playAnnouncementWithBluetoothCheck(
+      context: context,
+      audio: _audioProvider,
+      bluetooth: _btProvider,
+      train: train,
+      type: type,
+      language: lang,
+    );
   }
 
   // ── Notification highlight + scroll ───────────────────────────────────────
 
   void _onHighlightChanged() {
-    final id   = _notifProvider?.highlightedId;
+    final id = _notifProvider?.highlightedId;
     final type = _notifProvider?.highlightedType;
     if (id == null || type == null) return;
 
@@ -272,7 +231,7 @@ class _FeedScreenState extends State<FeedScreen> {
     if (!_scrollController.hasClients) return;
 
     final announcements = _announcementProvider.announcements;
-    final alerts        = _alertProvider.alerts;
+    final alerts = _alertProvider.alerts;
 
     // Compute the approximate pixel offset of the target card.
     // Slot 0: ZoneStatusCard ≈ 130 px
@@ -297,6 +256,29 @@ class _FeedScreenState extends State<FeedScreen> {
     _scrollAndEnsureVisible(targetOffset: offset, mapKey: mapKey);
   }
 
+  void _showCrowdAlertStatus() {
+    final alerts = _alertProvider.alerts;
+    if (alerts.isEmpty) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('No crowd alerts'),
+            duration: Duration(seconds: 2),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      return;
+    }
+
+    final firstAlert = alerts.first;
+    _notifProvider?.highlightCard(firstAlert.alertId, 'alert');
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _scrollToCard(firstAlert.alertId, 'alert');
+    });
+  }
+
   /// Progressively scrolls toward [targetOffset], retrying until the card is
   /// built by ListView.builder and [Scrollable.ensureVisible] can be called.
   ///
@@ -313,14 +295,14 @@ class _FeedScreenState extends State<FeedScreen> {
     if (!mounted || !_scrollController.hasClients) return;
 
     final maxExtent = _scrollController.position.maxScrollExtent;
-    final scrollTo  = targetOffset.clamp(0.0, maxExtent);
+    final scrollTo = targetOffset.clamp(0.0, maxExtent);
 
     _scrollController
         .animateTo(
-          scrollTo,
-          duration: const Duration(milliseconds: 400),
-          curve: Curves.easeOutCubic,
-        )
+      scrollTo,
+      duration: const Duration(milliseconds: 400),
+      curve: Curves.easeOutCubic,
+    )
         .then((_) {
       Future.delayed(const Duration(milliseconds: 150), () {
         if (!mounted) return;
@@ -415,30 +397,53 @@ class _FeedScreenState extends State<FeedScreen> {
                     )
                   : const Icon(Icons.refresh, color: AppColors.textPrimary),
               tooltip: 'Reload',
+              style: IconButton.styleFrom(
+                padding: EdgeInsets.zero,
+                minimumSize: const Size(40, 48),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
               onPressed: provider.isLoading ? null : _fetchAll,
             ),
           ),
-          
-          PopupMenuButton<String>(
-            tooltip: 'Menu',
-            icon: const Icon(Icons.more_vert, color: AppColors.textSecondary),
-            onSelected: (value) {
-              if (value == 'settings') {
-                Navigator.pushNamed(context, '/settings');
-              } else if (value == 'account') {
-                Navigator.pushNamed(context, '/account');
-              } else if (value == 'logout') {
-                _logout();
-              }
+          Consumer<AlertProvider>(
+            builder: (context, provider, _) {
+              if (provider.alerts.isEmpty) return const SizedBox.shrink();
+              return IconButton(
+                tooltip: 'Show crowd alert',
+                onPressed: _showCrowdAlertStatus,
+                style: IconButton.styleFrom(
+                  padding: EdgeInsets.zero,
+                  minimumSize: const Size(40, 48),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                icon: const Icon(
+                  Icons.notifications,
+                  color: AppColors.priorityHigh,
+                ),
+              );
             },
-            itemBuilder: (context) => const [
-              // PopupMenuItem<String>(value: 'settings', child: Text('Settings')),
-              PopupMenuItem<String>(value: 'account', child: Text('Account')),
-              PopupMenuItem<String>(value: 'logout', child: Text('Logout')),
-            ],
+          ),
+          Consumer<AnnouncementProvider>(
+            builder: (context, provider, _) {
+              if (provider
+                  .announcementsForPlatforms(settings.selectedPlatforms)
+                  .isEmpty) {
+                return const SizedBox.shrink();
+              }
+              return IconButton(
+                icon: const Icon(Icons.settings, color: AppColors.textPrimary),
+                tooltip: 'Platform settings',
+                style: IconButton.styleFrom(
+                  padding: EdgeInsets.zero,
+                  minimumSize: const Size(40, 48),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                onPressed: () =>
+                    Navigator.pushNamed(context, '/platform-settings'),
+              );
+            },
           ),
         ],
-     
       ),
 
       // ── Body ───────────────────────────────────────────────────────────────
@@ -448,14 +453,14 @@ class _FeedScreenState extends State<FeedScreen> {
               ? _ErrorBanner(message: provider.fetchError!)
               : null;
 
-          final announcements = provider.announcements;
-          final alerts        = context.watch<AlertProvider>().alerts;
+          final announcements =
+              provider.announcementsForPlatforms(settings.selectedPlatforms);
+          final alerts = context.watch<AlertProvider>().alerts;
 
           if (announcements.isEmpty && alerts.isEmpty) {
             if (provider.isLoading) {
               return const Center(
-                  child:
-                      CircularProgressIndicator(color: AppColors.railBlue));
+                  child: CircularProgressIndicator(color: AppColors.railBlue));
             }
             return Column(
               children: [
@@ -504,7 +509,7 @@ class _FeedScreenState extends State<FeedScreen> {
 
                 // ── Announcement cards ───────────────────────────────────
                 final annStart = offset + 1;
-                final annEnd   = annStart + announcements.length;
+                final annEnd = annStart + announcements.length;
                 if (index >= annStart && index < annEnd) {
                   final train = announcements[index - annStart];
                   return _BtAwareAnnouncementCard(
@@ -540,7 +545,24 @@ class _FeedScreenState extends State<FeedScreen> {
         },
       ),
 
-      bottomNavigationBar: const AudioPlayerBar(),
+      bottomNavigationBar: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const AudioPlayerBar(),
+          AppBottomNavBar(
+            selectedIndex: _selectedBottomNavIndex,
+            onItemSelected: (index) {
+              if (index == 2) {
+                Navigator.pushNamed(context, '/my-space');
+              } else if (index == 0) {
+                Navigator.pushNamed(context, '/search');
+              } else {
+                setState(() => _selectedBottomNavIndex = index);
+              }
+            },
+          ),
+        ],
+      ),
     );
   }
 }
@@ -597,20 +619,15 @@ class _AutoPlayToggle extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(
-              autoPlay
-                  ? Icons.play_circle_filled
-                  : Icons.play_circle_outline,
-              color:
-                  autoPlay ? AppColors.playGreen : AppColors.textSecondary,
+              autoPlay ? Icons.play_circle_filled : Icons.play_circle_outline,
+              color: autoPlay ? AppColors.playGreen : AppColors.textSecondary,
               size: 14,
             ),
             const SizedBox(width: 4),
             Text(
               autoPlay ? 'AUTO' : 'MAN',
               style: TextStyle(
-                color: autoPlay
-                    ? AppColors.playGreen
-                    : AppColors.textSecondary,
+                color: autoPlay ? AppColors.playGreen : AppColors.textSecondary,
                 fontSize: 11,
                 fontWeight: FontWeight.w900,
               ),
@@ -645,8 +662,7 @@ class _QueueHeader extends StatelessWidget {
             ),
           ),
           Container(
-            padding:
-                const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
             decoration: BoxDecoration(
               color: AppColors.railBlueDark,
               borderRadius: BorderRadius.circular(12),
@@ -761,8 +777,7 @@ class _EmptyState extends StatelessWidget {
               ),
               icon: const Icon(Icons.refresh),
               label: const Text('Refresh from Server',
-                  style:
-                      TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
+                  style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
               onPressed: onReload,
             ),
           ],

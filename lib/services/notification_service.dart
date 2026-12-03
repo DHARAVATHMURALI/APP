@@ -21,13 +21,17 @@ import 'package:provider/provider.dart';
 
 import '../providers/auth_provider.dart';
 import '../providers/notification_provider.dart';
+import 'api_service.dart';
 
 /// Top-level FCM background handler — must be a top-level function.
 @pragma('vm:entry-point')
 Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
-  // FCM auto-displays the system notification when the backend sends both
-  // a `notification` block and a `data` block. Nothing extra needed here.
   debugPrint('FB - FCM background: ${message.messageId}');
+  try {
+    await NotificationService.instance.showBackgroundMessage(message);
+  } catch (e) {
+    debugPrint('[ FB - FCM] Background notification handling failed: $e');
+  }
 }
 
 /// Top-level local notification background tap handler.
@@ -61,6 +65,11 @@ class NotificationService {
   String? _pendingType;
 
   bool _initialized = false;
+  ApiService? _registrationApi;
+  String? _registrationAuthToken;
+  String? _registrationUserId;
+  String? _registrationMobile;
+  String? _registeredToken;
 
   // ── Public init ────────────────────────────────────────────────────────────
 
@@ -78,11 +87,13 @@ class NotificationService {
       badge: true,
       sound: true,
     );
-    debugPrint('[ FB - NOTIF 2/8] ✓ FCM permission: ${settings.authorizationStatus.name}');
+    debugPrint(
+        '[ FB - NOTIF 2/8] ✓ FCM permission: ${settings.authorizationStatus.name}');
 
     // Init flutter_local_notifications FIRST so resolvePlatformSpecificImplementation
     // returns a non-null plugin instance when we create the channel below.
-    debugPrint('[ FB - NOTIF 3/8] Initializing flutter_local_notifications ...');
+    debugPrint(
+        '[ FB - NOTIF 3/8] Initializing flutter_local_notifications ...');
     await _localNotif.initialize(
       const InitializationSettings(
         android: AndroidInitializationSettings('@mipmap/ic_launcher'),
@@ -95,10 +106,12 @@ class NotificationService {
     // Create channels AFTER initialize — plugin is non-null now, channel is registered.
     debugPrint('[ FB - NOTIF 4/8] Creating Android notification channels ...');
     await _createAndroidChannels();
-    debugPrint('[ FB - NOTIF 4/8] ✓ Channels created: $_channelId, suraksha_tracking_channel');
+    debugPrint(
+        '[ FB - NOTIF 4/8] ✓ Channels created: $_channelId, suraksha_tracking_channel');
 
     // Show FCM alerts even in foreground
-    debugPrint('[ FB - NOTIF 5/8] Setting FCM foreground presentation options ...');
+    debugPrint(
+        '[ FB - NOTIF 5/8] Setting FCM foreground presentation options ...');
     await FirebaseMessaging.instance
         .setForegroundNotificationPresentationOptions(
       alert: true,
@@ -108,36 +121,44 @@ class NotificationService {
     debugPrint('[ FB - NOTIF 5/8] ✓ FCM foreground alerts enabled');
 
     // Foreground FCM → show via local_notifications + highlight card
-    debugPrint('[ FB - NOTIF 6/8] Attaching FCM listeners (foreground + tap) ...');
+    debugPrint(
+        '[ FB - NOTIF 6/8] Attaching FCM listeners (foreground + tap) ...');
     FirebaseMessaging.onMessage.listen((msg) {
-      debugPrint('[ FB - FCM] Foreground message received — id: ${msg.messageId}, title: ${msg.notification?.title}');
+      debugPrint(
+          '[ FB - FCM] Foreground message received — id: ${msg.messageId}, title: ${msg.notification?.title}');
       _onFcmForeground(msg);
     });
 
     // Background → foreground: user tapped FCM notification
     FirebaseMessaging.onMessageOpenedApp.listen((msg) {
-      debugPrint('[ FB - FCM] App opened from background via notification tap — id: ${msg.messageId}');
+      debugPrint(
+          '[ FB - FCM] App opened from background via notification tap — id: ${msg.messageId}');
       _onFcmTap(msg);
     });
 
     // Terminated state: app opened by tapping FCM notification
     final initial = await FirebaseMessaging.instance.getInitialMessage();
     if (initial != null) {
-      debugPrint('[ FB - FCM] App launched from TERMINATED state via FCM tap — id: ${initial.messageId}');
+      debugPrint(
+          '[ FB - FCM] App launched from TERMINATED state via FCM tap — id: ${initial.messageId}');
       Future.delayed(const Duration(milliseconds: 800), () {
         _onFcmTap(initial);
       });
     } else {
-      debugPrint('[ FB - FCM] No FCM launch message (app not opened via notification)');
+      debugPrint(
+          '[ FB - FCM] No FCM launch message (app not opened via notification)');
     }
     debugPrint('[ FB - NOTIF 6/8] ✓ FCM listeners attached');
 
     // Terminated state: app opened by tapping a LOCAL notification
-    debugPrint('[ FB - NOTIF 7/8] Checking local notification launch details ...');
+    debugPrint(
+        '[ FB - NOTIF 7/8] Checking local notification launch details ...');
     final launchDetails = await _localNotif.getNotificationAppLaunchDetails();
     if (launchDetails?.didNotificationLaunchApp == true) {
-      debugPrint('[ FB - LOCAL NOTIF] App launched from TERMINATED state via local notification tap');
-      debugPrint('[ FB - LOCAL NOTIF] Payload: ${launchDetails!.notificationResponse?.payload}');
+      debugPrint(
+          '[ FB - LOCAL NOTIF] App launched from TERMINATED state via local notification tap');
+      debugPrint(
+          '[ FB - LOCAL NOTIF] Payload: ${launchDetails!.notificationResponse?.payload}');
       final response = launchDetails.notificationResponse;
       if (response != null) {
         Future.delayed(const Duration(milliseconds: 800), () {
@@ -154,10 +175,101 @@ class NotificationService {
 
     FirebaseMessaging.instance.onTokenRefresh.listen((t) {
       debugPrint('[ FB - FCM] Token refreshed: $t');
+      _registerToken(t);
     });
 
     debugPrint('[ FB - NOTIF] ✓ NotificationService fully initialized');
     debugPrint('──────────────────────────────────────────────');
+  }
+
+  void configureDeviceRegistration({
+    required ApiService api,
+    String? authToken,
+    String? userId,
+    String? mobile,
+  }) {
+    _registrationApi = api;
+    _registrationAuthToken = authToken;
+    _registrationUserId = userId;
+    _registrationMobile = mobile;
+    FirebaseMessaging.instance.getToken().then((token) {
+      if (token != null) _registerToken(token);
+    }).catchError((Object e) {
+      debugPrint('[ FB - FCM] Failed to get token for registration: $e');
+    });
+  }
+
+  Future<void> _registerToken(String token) async {
+    if (_registeredToken == token) return;
+    final api = _registrationApi;
+    if (api == null) return;
+
+    try {
+      await api.registerFcmDevice(
+        fcmToken: token,
+        authToken: _registrationAuthToken,
+        userId: _registrationUserId,
+        mobile: _registrationMobile,
+      );
+      _registeredToken = token;
+      debugPrint('[ FB - FCM] ✓ Device token registered with backend');
+    } catch (e) {
+      debugPrint('[ FB - FCM] ✗ Device token registration failed: $e');
+    }
+  }
+
+  Future<void> unregisterConfiguredDevice() async {
+    final token = await FirebaseMessaging.instance.getToken();
+    final api = _registrationApi;
+    if (token == null || api == null) return;
+
+    try {
+      await api.unregisterFcmDevice(
+        fcmToken: token,
+        authToken: _registrationAuthToken,
+        userId: _registrationUserId,
+        mobile: _registrationMobile,
+      );
+      _registeredToken = null;
+      debugPrint('[ FB - FCM] ✓ Device token unregistered from backend');
+    } catch (e) {
+      debugPrint('[ FB - FCM] ✗ Device token unregister failed: $e');
+    }
+  }
+
+  Future<void> showBackgroundMessage(RemoteMessage message) async {
+    if (message.notification != null) return;
+
+    await _localNotif.initialize(
+      const InitializationSettings(
+        android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+      ),
+    );
+    await _createAndroidChannels();
+
+    final title = message.data['title']?.toString() ?? 'Suraksha Alert';
+    final body = message.data['body']?.toString() ??
+        message.data['message']?.toString() ??
+        '';
+    await _localNotif.show(
+      message.hashCode,
+      title,
+      body,
+      NotificationDetails(
+        android: AndroidNotificationDetails(
+          _channelId,
+          _channelName,
+          channelDescription: _channelDesc,
+          importance: Importance.high,
+          priority: Priority.high,
+          icon: '@mipmap/ic_launcher',
+          styleInformation: BigTextStyleInformation(body),
+          enableVibration: true,
+          playSound: true,
+        ),
+      ),
+      payload: _encodeQueryPayload(message.data),
+    );
   }
 
   // ── Android notification channels ──────────────────────────────────────────
@@ -167,7 +279,8 @@ class NotificationService {
         AndroidFlutterLocalNotificationsPlugin>();
 
     if (plugin == null) {
-      debugPrint('[ FB - NOTIF] ✗ Android plugin is null — channels NOT created (non-Android platform or init not complete)');
+      debugPrint(
+          '[ FB - NOTIF] ✗ Android plugin is null — channels NOT created (non-Android platform or init not complete)');
       return;
     }
     debugPrint('[ FB - NOTIF] Android plugin resolved — creating channels ...');
@@ -196,25 +309,31 @@ class NotificationService {
       enableVibration: false,
       showBadge: false,
     ));
-    debugPrint('[ FB - NOTIF] ✓ Channel created: suraksha_tracking_channel (low importance)');
+    debugPrint(
+        '[ FB - NOTIF] ✓ Channel created: suraksha_tracking_channel (low importance)');
   }
 
   // ── FCM handlers (foreground + tap) ───────────────────────────────────────
 
   void _onFcmForeground(RemoteMessage message) {
     final n = message.notification;
-    if (n == null) return;
+    final title =
+        n?.title ?? message.data['title']?.toString() ?? 'Suraksha Alert';
+    final body = n?.body ??
+        message.data['body']?.toString() ??
+        message.data['message']?.toString() ??
+        '';
 
     debugPrint('[ FB - FCM] Showing foreground local notification:');
-    debugPrint('  title   : ${n.title}');
-    debugPrint('  body    : ${n.body}');
+    debugPrint('  title   : $title');
+    debugPrint('  body    : $body');
     debugPrint('  data    : ${message.data}');
     debugPrint('  notifId : ${message.hashCode}');
 
     _localNotif.show(
       message.hashCode,
-      n.title ?? 'Suraksha Alert',
-      n.body ?? '',
+      title,
+      body,
       NotificationDetails(
         android: AndroidNotificationDetails(
           _channelId,
@@ -224,7 +343,7 @@ class NotificationService {
           priority: Priority.high,
           icon: '@mipmap/ic_launcher',
           largeIcon: const DrawableResourceAndroidBitmap('@mipmap/ic_launcher'),
-          styleInformation: BigTextStyleInformation(n.body ?? ''),
+          styleInformation: BigTextStyleInformation(body),
           enableVibration: true,
           playSound: true,
         ),
@@ -257,7 +376,8 @@ class NotificationService {
       debugPrint('[ FB - NOTIF] _routePayload: detected RTDB JSON payload');
       _handleRtdbTap(payload);
     } else {
-      debugPrint('[ FB - NOTIF] _routePayload: detected FCM query-string payload');
+      debugPrint(
+          '[ FB - NOTIF] _routePayload: detected FCM query-string payload');
       _navigateToFeedAndHighlight(Uri.splitQueryString(payload));
     }
   }
@@ -267,8 +387,8 @@ class NotificationService {
   void _handleRtdbTap(String jsonPayload) {
     try {
       final decoded = jsonDecode(jsonPayload) as Map<String, dynamic>;
-      final source  = decoded['source'] as String?;
-      final id      = decoded['id'] as String?;
+      final source = decoded['source'] as String?;
+      final id = decoded['id'] as String?;
       final notifId = decoded['notifId'] as int?;
 
       debugPrint('[ FB - RTDB TAP] source=$source  id=$id  notifId=$notifId');
@@ -298,18 +418,21 @@ class NotificationService {
     debugPrint('[ FB - NAV] _navigateToFeedAndHighlight data=$data');
     final context = navigatorKey.currentContext;
     if (context == null) {
-      debugPrint('[ FB - NAV] No navigator context — storing pending highlight');
+      debugPrint(
+          '[ FB - NAV] No navigator context — storing pending highlight');
       _storePending(data);
       return;
     }
     try {
       if (!context.read<AuthProvider>().isLoggedIn) {
-        debugPrint('[ FB - NAV] User not logged in — storing pending highlight');
+        debugPrint(
+            '[ FB - NAV] User not logged in — storing pending highlight');
         _storePending(data);
         return;
       }
     } catch (_) {
-      debugPrint('[ FB - NAV] AuthProvider read failed — storing pending highlight');
+      debugPrint(
+          '[ FB - NAV] AuthProvider read failed — storing pending highlight');
       _storePending(data);
       return;
     }
@@ -318,13 +441,14 @@ class NotificationService {
     // so the card exists in the list before the glow fires.
     _storePending(data);
 
-    debugPrint('[ FB - NAV] Pushing /feed and clearing stack (highlight pending — FeedScreen will consume after fetch)');
+    debugPrint(
+        '[ FB - NAV] Pushing /feed and clearing stack (highlight pending — FeedScreen will consume after fetch)');
     navigatorKey.currentState
         ?.pushNamedAndRemoveUntil('/feed', (route) => false);
   }
 
   void _applyHighlight(Map<String, dynamic> data) {
-    final id   = data['id'] as String?;
+    final id = data['id'] as String?;
     final type = data['type'] as String?;
     debugPrint('[ FB - HIGHLIGHT] applyHighlight id=$id  type=$type');
     if (id == null || id.isEmpty || type == null || type.isEmpty) {
@@ -342,24 +466,27 @@ class NotificationService {
       debugPrint('[ FB - HIGHLIGHT] ✓ Calling highlightCard($id, $type)');
       context.read<NotificationProvider>().highlightCard(id, type);
     } catch (_) {
-      debugPrint('[ FB - HIGHLIGHT] NotificationProvider unavailable — storing pending');
+      debugPrint(
+          '[ FB - HIGHLIGHT] NotificationProvider unavailable — storing pending');
       _storePending(data);
     }
   }
 
   void _storePending(Map<String, dynamic> data) {
-    _pendingId   = data['id'] as String?;
+    _pendingId = data['id'] as String?;
     _pendingType = data['type'] as String?;
-    debugPrint('[ FB - PENDING] Stored pending highlight: id=$_pendingId  type=$_pendingType');
+    debugPrint(
+        '[ FB - PENDING] Stored pending highlight: id=$_pendingId  type=$_pendingType');
   }
 
   /// FeedScreen calls this in its first post-frame callback so any highlight
   /// that arrived before the screen was ready (terminated-state launch) is applied.
   void consumePendingHighlight(NotificationProvider provider) {
     if (_pendingId != null && _pendingType != null) {
-      debugPrint('[ FB - PENDING] Consuming pending highlight: id=$_pendingId  type=$_pendingType');
+      debugPrint(
+          '[ FB - PENDING] Consuming pending highlight: id=$_pendingId  type=$_pendingType');
       provider.highlightCard(_pendingId!, _pendingType!);
-      _pendingId   = null;
+      _pendingId = null;
       _pendingType = null;
     } else {
       debugPrint('[ FB - PENDING] No pending highlight to consume');
@@ -394,7 +521,8 @@ class NotificationService {
             importance: Importance.high,
             priority: Priority.high,
             icon: '@mipmap/ic_launcher',
-            largeIcon: const DrawableResourceAndroidBitmap('@mipmap/ic_launcher'),
+            largeIcon:
+                const DrawableResourceAndroidBitmap('@mipmap/ic_launcher'),
             styleInformation: BigTextStyleInformation(body),
             enableVibration: true,
             playSound: true,
@@ -406,9 +534,11 @@ class NotificationService {
           'notifId': notifId,
         }),
       );
-      debugPrint('[ FB - RTDB NOTIF] ✓ Announcement notification shown: notifId=$notifId');
+      debugPrint(
+          '[ FB - RTDB NOTIF] ✓ Announcement notification shown: notifId=$notifId');
     } catch (e) {
-      debugPrint('[ FB - RTDB NOTIF] ✗ Failed to show announcement notification: $e');
+      debugPrint(
+          '[ FB - RTDB NOTIF] ✗ Failed to show announcement notification: $e');
     }
     // Highlight card immediately — no tap required when app is open
     _applyHighlight({'id': id, 'type': 'announcement'});
@@ -440,7 +570,8 @@ class NotificationService {
             importance: Importance.high,
             priority: Priority.high,
             icon: '@mipmap/ic_launcher',
-            largeIcon: const DrawableResourceAndroidBitmap('@mipmap/ic_launcher'),
+            largeIcon:
+                const DrawableResourceAndroidBitmap('@mipmap/ic_launcher'),
             styleInformation: BigTextStyleInformation(body),
             enableVibration: true,
             playSound: true,
@@ -452,9 +583,11 @@ class NotificationService {
           'notifId': notifId,
         }),
       );
-      debugPrint('[ FB - RTDB NOTIF] ✓ Congestion notification shown: notifId=$notifId');
+      debugPrint(
+          '[ FB - RTDB NOTIF] ✓ Congestion notification shown: notifId=$notifId');
     } catch (e) {
-      debugPrint('[ FB - RTDB NOTIF] ✗ Failed to show congestion notification: $e');
+      debugPrint(
+          '[ FB - RTDB NOTIF] ✗ Failed to show congestion notification: $e');
     }
     // Highlight card immediately — no tap required when app is open
     _applyHighlight({'id': id, 'type': 'alert'});

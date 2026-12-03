@@ -12,39 +12,40 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/auth_model.dart';
+import '../services/notification_service.dart';
 
 enum AuthState {
-  initial,      // just launched, haven't checked prefs yet
+  initial, // just launched, haven't checked prefs yet
   unauthenticated,
-  otpSent,      // OTP was requested, waiting for user to enter it
-  verifying,    // verifying OTP with server
+  otpSent, // OTP was requested, waiting for user to enter it
+  verifying, // verifying OTP with server
   authenticated,
   error,
 }
 
 class AuthProvider extends ChangeNotifier {
-  static const _keyToken  = 'sv_auth_token';
+  static const _keyToken = 'sv_auth_token';
   static const _keyUserId = 'sv_auth_user_id';
   static const _keyMobile = 'sv_auth_mobile';
-  static const _keyName   = 'sv_auth_name';
+  static const _keyName = 'sv_auth_name';
   static const _keySessionLoggedIn = 'sv_session_logged_in';
 
   // ── State ─────────────────────────────────────────────────────────────────
-  AuthState  _state      = AuthState.initial;
-  AuthUser?  _user;
-  String?    _pendingMobile; // mobile during OTP flow
-  String?    _errorMessage;
-  bool       _sendingOtp = false;
+  AuthState _state = AuthState.initial;
+  AuthUser? _user;
+  String? _pendingMobile; // mobile during OTP flow
+  String? _errorMessage;
+  bool _sendingOtp = false;
 
   // ── Getters ───────────────────────────────────────────────────────────────
-  AuthState  get state        => _state;
-  AuthUser?  get user         => _user;
-  String?    get pendingMobile => _pendingMobile;
-  String?    get errorMessage  => _errorMessage;
-  bool       get isLoggedIn   => _state == AuthState.authenticated && _user != null;
-  bool       get sendingOtp   => _sendingOtp;
+  AuthState get state => _state;
+  AuthUser? get user => _user;
+  String? get pendingMobile => _pendingMobile;
+  String? get errorMessage => _errorMessage;
+  bool get isLoggedIn => _state == AuthState.authenticated && _user != null;
+  bool get sendingOtp => _sendingOtp;
 
-  String? get token  => _user?.token;
+  String? get token => _user?.token;
   String? get userId => _user?.id;
 
   // ── Init ──────────────────────────────────────────────────────────────────
@@ -54,18 +55,18 @@ class AuthProvider extends ChangeNotifier {
   }
 
   Future<void> _restoreSession() async {
-    final prefs  = await SharedPreferences.getInstance();
-    final token  = prefs.getString(_keyToken);
+    final prefs = await SharedPreferences.getInstance();
+    final token = prefs.getString(_keyToken);
     final userId = prefs.getString(_keyUserId);
     final mobile = prefs.getString(_keyMobile);
     final sessionLoggedIn = prefs.getBool(_keySessionLoggedIn) ?? false;
 
     if (token != null && token.isNotEmpty && userId != null) {
       _user = AuthUser(
-        id:     userId,
+        id: userId,
         mobile: mobile ?? '',
-        name:   prefs.getString(_keyName),
-        token:  token,
+        name: prefs.getString(_keyName),
+        token: token,
       );
       _state = AuthState.authenticated;
     } else if (sessionLoggedIn && mobile != null && mobile.isNotEmpty) {
@@ -174,6 +175,7 @@ class AuthProvider extends ChangeNotifier {
     await prefs.remove(_keyName);
     await prefs.remove(_keySessionLoggedIn);
     try {
+      await NotificationService.instance.unregisterConfiguredDevice();
       await FirebaseMessaging.instance.deleteToken();
       print('[FB] FCM token deleted');
     } catch (_) {
@@ -209,7 +211,7 @@ class AuthProvider extends ChangeNotifier {
 
   Future<void> _persistSession(AuthUser user) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_keyToken,  user.token);
+    await prefs.setString(_keyToken, user.token);
     await prefs.setString(_keyUserId, user.id);
     await prefs.setString(_keyMobile, user.mobile);
     if (user.name != null) await prefs.setString(_keyName, user.name!);

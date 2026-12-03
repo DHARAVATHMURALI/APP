@@ -56,17 +56,14 @@ class AnnouncementContent {
   });
 
   factory AnnouncementContent.fromJson(Map<String, dynamic> json) {
-    String rawUrl = json['audiourl'] as String? ??
-        json['audio_url'] as String? ??
-        '';
+    String rawUrl =
+        json['audiourl'] as String? ?? json['audio_url'] as String? ?? '';
     // Strip trailing %22 (URL-encoded double-quote) that the API appends
     if (rawUrl.endsWith('%22')) {
       rawUrl = rawUrl.substring(0, rawUrl.length - 3);
     }
     return AnnouncementContent(
-      textMsg: json['textmsg'] as String? ??
-          json['text'] as String? ??
-          '',
+      textMsg: json['textmsg'] as String? ?? json['text'] as String? ?? '',
       audioUrl: rawUrl,
     );
   }
@@ -163,7 +160,8 @@ class TrainAnnouncementResponse {
       final map = <String, AnnouncementContent>{};
       for (final entry in raw.entries) {
         final content = parseSingle(entry.value);
-        if (content != null && content.audioUrl.isNotEmpty) {
+        if (content != null &&
+            (content.audioUrl.isNotEmpty || content.textMsg.isNotEmpty)) {
           map[entry.key] = content;
         }
       }
@@ -178,9 +176,12 @@ class TrainAnnouncementResponse {
       if (raw is! Map<String, dynamic>) return null;
 
       // Legacy format has "textmsg" or "audiourl" at the top level
-      if (raw.containsKey('textmsg') || raw.containsKey('audiourl') || raw.containsKey('text')) {
+      if (raw.containsKey('textmsg') ||
+          raw.containsKey('audiourl') ||
+          raw.containsKey('text')) {
         final content = parseSingle(raw);
-        if (content != null && content.audioUrl.isNotEmpty) {
+        if (content != null &&
+            (content.audioUrl.isNotEmpty || content.textMsg.isNotEmpty)) {
           return {defaultLang: content};
         }
         return null;
@@ -211,10 +212,12 @@ class TrainAnnouncementResponse {
     LangContentMap? platformChangeMap;
 
     if (i18n != null) {
-      debugPrint('── i18n FOUND for train $trainNumber ── keys: ${i18n.keys.toList()}');
+      debugPrint(
+          '── i18n FOUND for train $trainNumber ── keys: ${i18n.keys.toList()}');
       arrivalMap = parseLangMap(i18n['arrival']);
       delayMap = parseLangMap(i18n['delay']);
-      departureMap = parseLangMap(i18n['dep']) ?? parseLangMap(i18n['departure']);
+      departureMap =
+          parseLangMap(i18n['dep']) ?? parseLangMap(i18n['departure']);
       generalMap = parseLangMap(i18n['general']);
       platformChangeMap = parseLangMap(i18n['platform_change']) ??
           parseTypeField(json['platform_change']);
@@ -222,12 +225,15 @@ class TrainAnnouncementResponse {
       debugPrint('   delay langs:   ${delayMap?.keys.toList()}');
       debugPrint('   dep langs:     ${departureMap?.keys.toList()}');
       debugPrint('   general langs: ${generalMap?.keys.toList()}');
-      debugPrint('   platform_change langs: ${platformChangeMap?.keys.toList()}');
+      debugPrint(
+          '   platform_change langs: ${platformChangeMap?.keys.toList()}');
     } else {
-      debugPrint('── NO i18n for train $trainNumber ── top-level keys: ${json.keys.toList()}');
+      debugPrint(
+          '── NO i18n for train $trainNumber ── top-level keys: ${json.keys.toList()}');
       arrivalMap = parseTypeField(json['arrival']);
       delayMap = parseTypeField(json['delay']);
-      departureMap = parseTypeField(json['departure']) ?? parseTypeField(json['dep']);
+      departureMap =
+          parseTypeField(json['departure']) ?? parseTypeField(json['dep']);
       generalMap = parseTypeField(json['general']);
       platformChangeMap = parseTypeField(json['platform_change']);
     }
@@ -267,7 +273,8 @@ class TrainAnnouncementResponse {
   }
 
   /// Get content for a specific type + language. Falls back to English.
-  AnnouncementContent? getContent(AnnouncementType type, {String lang = defaultLang}) {
+  AnnouncementContent? getContent(AnnouncementType type,
+      {String lang = defaultLang}) {
     final map = _mapFor(type);
     if (map == null) return null;
     return map[lang] ?? map[defaultLang] ?? map.values.firstOrNull;

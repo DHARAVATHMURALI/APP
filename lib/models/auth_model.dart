@@ -17,10 +17,10 @@ class AuthUser {
 
   factory AuthUser.fromJson(Map<String, dynamic> json) {
     return AuthUser(
-      id:     json['userId'] as String?  ?? json['_id'] as String? ?? '',
-      mobile: json['mobile'] as String?  ?? '',
-      name:   json['name']   as String?,
-      token:  json['token']  as String?  ?? json['jwt'] as String? ?? '',
+      id: json['userId'] as String? ?? json['_id'] as String? ?? '',
+      mobile: json['mobile'] as String? ?? '',
+      name: json['name'] as String?,
+      token: json['token'] as String? ?? json['jwt'] as String? ?? '',
     );
   }
 

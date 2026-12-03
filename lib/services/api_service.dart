@@ -44,6 +44,63 @@ class ApiService {
           'Authorization': 'Bearer $authToken',
       };
 
+  // ── Firebase Cloud Messaging device registration ──────────────────────────
+
+  Future<void> registerFcmDevice({
+    required String fcmToken,
+    String? authToken,
+    String? userId,
+    String? mobile,
+  }) async {
+    final uri = Uri.parse('$baseUrl/notifications/register-device');
+    final body = json.encode({
+      'token': fcmToken,
+      'fcmToken': fcmToken,
+      'platform': 'android',
+      if (userId != null && userId.isNotEmpty) 'userId': userId,
+      if (mobile != null && mobile.isNotEmpty) 'mobile': mobile,
+      'phoneNumber': mobile ?? '',
+    });
+
+    final response = await http
+        .post(uri, headers: _headers(authToken: authToken), body: body)
+        .timeout(_timeout);
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(
+        response.statusCode,
+        'Failed to register FCM device: ${response.reasonPhrase}',
+      );
+    }
+  }
+
+  Future<void> unregisterFcmDevice({
+    required String fcmToken,
+    String? authToken,
+    String? userId,
+    String? mobile,
+  }) async {
+    final uri = Uri.parse('$baseUrl/notifications/unregister-device');
+    final body = json.encode({
+      'token': fcmToken,
+      'fcmToken': fcmToken,
+      if (userId != null && userId.isNotEmpty) 'userId': userId,
+      if (mobile != null && mobile.isNotEmpty) 'mobile': mobile,
+      'phoneNumber': mobile ?? '',
+    });
+
+    final response = await http
+        .post(uri, headers: _headers(authToken: authToken), body: body)
+        .timeout(_timeout);
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(
+        response.statusCode,
+        'Failed to unregister FCM device: ${response.reasonPhrase}',
+      );
+    }
+  }
+
   // ── Fetch recent announcements ────────────────────────────────────────────
 
   /// Returns the full list of train announcements from the backend.
@@ -77,7 +134,8 @@ class ApiService {
           debugPrint('[API] Shape   : JSON array — ${items.length} item(s)');
         } else if (decoded is Map && decoded.containsKey('data')) {
           items = decoded['data'] as List<dynamic>;
-          debugPrint('[API] Shape   : {data:[]} wrapper — ${items.length} item(s)');
+          debugPrint(
+              '[API] Shape   : {data:[]} wrapper — ${items.length} item(s)');
         } else {
           debugPrint('[API] ✗ Unexpected response shape: $decoded');
           throw const ApiException(200, 'Unexpected response shape');
@@ -91,7 +149,8 @@ class ApiService {
         debugPrint('────────────────────────────────────────────');
         return result;
       } else {
-        debugPrint('[API] ✗ Non-200 response: ${response.statusCode} ${response.reasonPhrase}');
+        debugPrint(
+            '[API] ✗ Non-200 response: ${response.statusCode} ${response.reasonPhrase}');
         debugPrint('────────────────────────────────────────────');
         throw ApiException(
           response.statusCode,
@@ -129,7 +188,8 @@ class ApiService {
         if (decoded is! List) {
           debugPrint('[API] ✗ Unexpected congestion response shape: $decoded');
           debugPrint('────────────────────────────────────────────');
-          throw const ApiException(200, 'Unexpected congestion alert response shape');
+          throw const ApiException(
+              200, 'Unexpected congestion alert response shape');
         }
         final result = decoded
             .whereType<Map<String, dynamic>>()
@@ -140,7 +200,8 @@ class ApiService {
         return result;
       }
 
-      debugPrint('[API] ✗ Non-200 response: ${response.statusCode} ${response.reasonPhrase}');
+      debugPrint(
+          '[API] ✗ Non-200 response: ${response.statusCode} ${response.reasonPhrase}');
       debugPrint('────────────────────────────────────────────');
       throw ApiException(
         response.statusCode,

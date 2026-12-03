@@ -8,6 +8,7 @@ import '../models/train_announcement.dart';
 // Demo data commented out — now using live API
 // import '../data/demo_data.dart';
 import '../services/api_service.dart';
+import '../utils/announcement_queue_details_parser.dart';
 
 enum FetchStatus { idle, loading, success, error }
 
@@ -28,6 +29,39 @@ class AnnouncementProvider extends ChangeNotifier {
       return b.updatedAt.compareTo(a.updatedAt);
     });
     return active;
+  }
+
+  List<int> get availablePlatformNumbers {
+    return announcements
+        .map(platformNumberFor)
+        .whereType<int>()
+        .toSet()
+        .toList()
+      ..sort();
+  }
+
+  int? platformNumberFor(TrainAnnouncementResponse train) {
+    final texts = <String?>[];
+    for (final map in [
+      train.platformChange,
+      train.delay,
+      train.departure,
+      train.general,
+      train.arrival,
+    ]) {
+      if (map != null) {
+        texts.addAll(map.values.map((content) => content.textMsg));
+      }
+    }
+    return AnnouncementQueueDetailsParser.parse(texts).platformNumber;
+  }
+
+  List<TrainAnnouncementResponse> announcementsForPlatforms(
+    Set<int> platforms,
+  ) {
+    return announcements
+        .where((train) => platforms.contains(platformNumberFor(train)))
+        .toList();
   }
 
   int get pendingCount => announcements.length;
